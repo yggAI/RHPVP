@@ -10,6 +10,7 @@
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@libsql/client": "^0.15.0"
+    "@libsql/client": "^0.15.0",
+    "@upstash/redis": "^1.41.1"
   }
 }

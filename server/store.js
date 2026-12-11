@@ -1,7 +1,10 @@
 /**
  * Storage adapters: in-memory (dev / single instance) and Upstash Redis REST (prod).
+ * Upstash 通过官方 SDK @upstash/redis 访问（不再手写 REST 调用）。
  * Turso (libSQL) is used for match history when configured.
  */
+
+import { Redis } from '@upstash/redis';
 
 const CODE_TTL = 60 * 10; // seconds
 
@@ -115,35 +118,11 @@ export class MemoryStore {
 }
 
 /* ------------------------------ upstash ------------------------------ */
+/** 基于官方 @upstash/redis SDK 的存储实现（REST，兼容边缘/无服务器环境） */
 class UpstashStore {
   constructor(url, token) {
-    this.base = url.replace(/\/$/, '');
-    this.token = token;
+    this.redis = new Redis({ url, token });
     this.shared = true; // 跨实例共享（Vercel 等多实例环境）
-  }
-
-  /** 单命令：POST JSON 数组，避免大体积 SDP 超出 GET URL 限制 */
-  async cmd(...args) {
-    const res = await fetch(this.base, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(args),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (data.error) throw new Error(data.error);
-    return data.result;
-  }
-
-  /** 管道：一次往返执行多条命令 */
-  async pipeline(cmds) {
-    const res = await fetch(this.base, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(cmds),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (data.error) throw new Error(data.error);
-    return data.result;
   }
 
   parseRoom(raw) {
@@ -162,51 +141,52 @@ class UpstashStore {
       guest: null, guestName: null, guestChar: null, guestSkin: null, seq: 0,
       createdAt: Date.now(),
     };
-    await this.pipeline([['set', this.key(code), JSON.stringify(room)], ['expire', this.key(code), CODE_TTL]]);
+    await this.redis.set(this.key(code), JSON.stringify(room), { ex: CODE_TTL });
     return this.publicRoom(room);
   }
 
   async getRoom(code) {
-    const room = this.parseRoom(await this.cmd('get', this.key(code)));
+    const room = this.parseRoom(await this.redis.get(this.key(code)));
     return room ? this.publicRoom(room) : null;
   }
 
   async joinRoom(code, guestToken, guestName, guestChar = 0, guestSkin = 0) {
-    const room = this.parseRoom(await this.cmd('get', this.key(code)));
+    const room = this.parseRoom(await this.redis.get(this.key(code)));
     if (!room) return { error: '房间不存在' };
     if (room.guest) return { error: '房间已满' };
     room.guest = guestToken;
     room.guestName = guestName;
     room.guestChar = guestChar;
     room.guestSkin = guestSkin;
-    await this.pipeline([['set', this.key(code), JSON.stringify(room)], ['expire', this.key(code), CODE_TTL]]);
+    await this.redis.set(this.key(code), JSON.stringify(room), { ex: CODE_TTL });
     return this.publicRoom(room);
   }
 
   async leaveRoom(code, token) {
-    const room = this.parseRoom(await this.cmd('get', this.key(code)));
+    const room = this.parseRoom(await this.redis.get(this.key(code)));
     if (!room) return { ok: true };
-    if (room.host === token) { await this.cmd('del', this.key(code)); return { ok: true, deleted: true }; }
+    if (room.host === token) { await this.redis.del(this.key(code)); return { ok: true, deleted: true }; }
     if (room.guest === token) {
       room.guest = null; room.guestName = null; room.guestChar = null; room.guestSkin = null;
-      await this.pipeline([['set', this.key(code), JSON.stringify(room)], ['expire', this.key(code), CODE_TTL]]);
+      await this.redis.set(this.key(code), JSON.stringify(room), { ex: CODE_TTL });
     }
     return { ok: true };
   }
 
   async addSignal(code, from, to, msg) {
-    const seq = await this.cmd('incr', `${this.key(code)}:seq`);
-    await this.pipeline([
-      ['rpush', this.sigKey(code), JSON.stringify({ seq, from, to, msg })],
-      ['ltrim', this.sigKey(code), -200, -1],               // 与内存版一致，只保留最近200条
-      ['expire', this.sigKey(code), CODE_TTL],
-      ['expire', this.key(code), CODE_TTL],                 // 信令期间刷新房间TTL，对局中不失效
-    ]);
+    const seq = await this.redis.incr(`${this.key(code)}:seq`);
+    const p = this.redis.pipeline();
+    p.rpush(this.sigKey(code), JSON.stringify({ seq, from, to, msg }));
+    p.ltrim(this.sigKey(code), -200, -1);            // 与内存版一致，只保留最近200条
+    p.expire(this.sigKey(code), CODE_TTL);
+    p.expire(this.key(code), CODE_TTL);               // 信令期间刷新房间TTL，对局中不失效
+    p.expire(`${this.key(code)}:seq`, CODE_TTL);
+    await p.exec();
     return { ok: true, seq };
   }
 
   async listSignals(code) {
-    const raw = await this.cmd('lrange', this.sigKey(code), 0, -1);
+    const raw = await this.redis.lrange(this.sigKey(code), 0, -1);
     return (raw || []).map((s) => (typeof s === 'string' ? JSON.parse(s) : s));
   }
 

@@ -239,7 +239,9 @@ function stepPlayer(m, p, inp) {
   p.shootBuf = Math.max(0, p.shootBuf - DT);
   p.kick = Math.max(0, p.kick - DT * 7);
 
-  const jumpPressed = inp.jump && !p.prev.jump;
+  // 长按连跳：按住跳跃（W/空格/移动端摇杆上推）落地即再跳；落地面板时按住视为持续新按
+  // （否则W与空格同按时无边沿、落地后按住不再起跳的严重UX问题）
+  const jumpPressed = inp.jump && (!p.prev.jump || p.onGround);
   if (jumpPressed) p.jumpBuf = JUMP_BUFFER;
   else p.jumpBuf = Math.max(0, p.jumpBuf - DT);
 
@@ -495,6 +497,8 @@ export function aiInput(m, me) {
   const dy = foe.y - me.y;
   const inp = { left: false, right: false, jump: false, shoot: false, ability: false, q: false, mx: foe.x, my: foe.y - 34.75 };
   if (m.phase !== 'fight') return inp;
+  // 斗蛐蛐按侧取难度；单人练习为CPU难度
+  const cpuDiff = m.cpuDiffs ? m.cpuDiffs[me.i] : (me.i === 1 ? m.cpuDiff : null);
 
   // 移动：围绕"实时调整的理想距离"逼近或拉开（距离参数随时间平滑漂移）；持续同向移动2秒后向反方向移动
   const EDGE = 90;
@@ -504,12 +508,25 @@ export function aiInput(m, me) {
   if (me.aiPref == null) { me.aiPref = aiCfg.prefDist; me.aiPrefGoal = aiCfg.prefDist; me.aiPrefTimer = 1; me.aiHoldLimit = 1 + Math.random() * 2; } // 首段持续1~3秒（随机）
   me.aiPrefTimer -= DT;
   if (me.aiPrefTimer <= 0) {
-    me.aiPrefGoal = aiCfg.prefDist + (Math.random() * 2 - 1) * aiCfg.prefRange; // 重新抽样理想距离
-    me.aiPrefTimer = 2.5 + Math.random() * 1.5;
+    me.aiPrefGoal = aiCfg.prefDist + (Math.random() * 2 - 1) * aiCfg.prefRange; // 重新随机抽样理想距离
+    me.aiPrefTimer = 1; // 每秒调整一次距离参数（随机）
   }
   me.aiPref += (me.aiPrefGoal - me.aiPref) * Math.min(1, DT * 0.8); // 实时平滑调整
-  const BAND = 70; // 保持区间：理想距离±70内不移动
-  let want = Math.abs(dx) > me.aiPref + BAND ? Math.sign(dx) : Math.abs(dx) < me.aiPref - BAND ? -Math.sign(dx) : 0;
+  // 移动决策：超出理想距离+5逼近、低于理想距离-5拉开（±5死区）
+  let want = Math.abs(dx) > me.aiPref + 5 ? Math.sign(dx) : Math.abs(dx) < me.aiPref - 5 ? -Math.sign(dx) : 0;
+  // 卡墙检测：x坐标持续1秒不变化则向随机方向移动0.3~0.7秒（随机）
+  if (Math.abs(me.x - (me.aiStuckX != null ? me.aiStuckX : me.x)) > 2) {
+    me.aiStuckX = me.x;
+    me.aiStuckT = 0;
+  } else {
+    me.aiStuckT = (me.aiStuckT || 0) + DT;
+    if (me.aiStuckT >= 1) {
+      me.aiStuckT = 0;
+      me.aiStuckX = me.x;
+      me.aiFlipT = 0.3 + Math.random() * 0.4;   // 随机方向移动0.3~0.7秒（随机）
+      me.aiFlipDir = Math.random() < 0.5 ? -1 : 1;
+    }
+  }
   // 持续向某方向移动1~3秒（随机）后，向反方向移动0.3~0.7秒（随机）；贴墙逃生优先级更高
   if (me.aiFlipT > 0) {
     me.aiFlipT -= DT;
@@ -537,15 +554,33 @@ export function aiInput(m, me) {
   if (Math.random() < 0.035) inp.jump = true;
   if (edgeEscape && me.onGround) inp.jump = true; // 起跳跳出墙角
 
-  // 普通CPU：瞄准方向带 ±10° 随机偏移（每帧随机，开火瞬间采样即每次攻击独立偏移）；斗蛐蛐按侧取难度
-  const cpuDiff = m.cpuDiffs ? m.cpuDiffs[me.i] : (me.i === 1 ? m.cpuDiff : null);
-  if (cpuDiff === 'normal') {
-    const th = (Math.random() * 2 - 1) * (Math.PI / 18); // ±10°
+  // 普通CPU瞄准带±10°随机偏移、困难CPU带±5°随机偏移（每帧随机，开火瞬间采样即每次攻击独立偏移）；炼狱无干扰
+  if (cpuDiff === 'normal' || cpuDiff === 'hard') {
+    const th = (Math.random() * 2 - 1) * (cpuDiff === 'normal' ? Math.PI / 18 : Math.PI / 36); // ±10° / ±5°
     const sx = me.x, sy = me.y - 34.75;
     const adx = inp.mx - sx, ady = inp.my - sy;
     const cos = Math.cos(th), sin = Math.sin(th);
     inp.mx = sx + adx * cos - ady * sin;
     inp.my = sy + adx * sin + ady * cos;
+  }
+
+  // 炼狱CPU：根据子弹速度与敌人当前位置、速度和重力预判拦截点瞄准（含重力定点迭代求解）
+  if (cpuDiff === 'inferno') {
+    const sx = me.x, sy = me.y - 34.75;
+    const sp = (w && w.speed) || BULLET_SPEED; // 该CPU自身子弹速度
+    const tvx = foe.vx || 0, tvy = foe.vy || 0;
+    const g = foe.onGround ? 0 : GRAVITY; // 敌人站在平台上/贴地时不受重力下坠，重力预判不生效
+    // 敌人未来位置：x(t)=x0+vx·t（水平匀速）；y(t)=y0+vy·t+½·g·t²（竖直受重力，贴地为0）；
+    // 落地后停在地面：竖直预测钳制到地面。定点迭代：t ← |预测点-枪口|/弹速，收敛极快（弹速远大于敌速）
+    let t = Math.hypot(foe.x - sx, foe.y - 34.75 - sy) / sp;
+    for (let k = 0; k < 6; k++) {
+      let py = (foe.y - 34.75) + tvy * t + 0.5 * g * t * t;
+      py = Math.min(py, 1720 - 34.75); // 敌人落地后不再下坠
+      t = Math.hypot((foe.x + tvx * t) - sx, py - sy) / sp;
+    }
+    t = clamp(t, 0, 2.5); // 过长外推误差大，截断
+    inp.mx = foe.x + tvx * t;
+    inp.my = Math.min((foe.y - 34.75) + tvy * t + 0.5 * g * t * t, 1720 - 34.75);
   }
 
   // 视野：与玩家距离小于视野半径（约一屏）才算"看到"；移动不受影响，攻击受视野限制
@@ -559,7 +594,88 @@ export function aiInput(m, me) {
   if (ab && ab.ability && (canSee || kind === 'lock') && me.abilityCd <= 0) inp.ability = true;
   // Q大招：锁定类直接伤害不受视野限制，充能足够即释放
   if (ab && ab.ult && me.qCharges >= ab.ult.minCharges) inp.q = true;
+
+  // ===== 子弹威胁躲避 =====
+  // 威胁：敌方子弹未来1.2秒内将从60px内掠过
+  me.dodgeCd = Math.max(0, (me.dodgeCd || 0) - DT);
+  me.dodgeActT = Math.max(0, (me.dodgeActT || 0) - DT);
+  me.dodgeDelay = Math.max(0, (me.dodgeDelay || 0) - DT);
+  const VIEW = 800; // 屏幕可视半径（世界单位）：敌人或子弹距离超出则不触发躲避
+  const threats = [];
+  for (const b of m.bullets) {
+    if (b.owner === me.i) continue;
+    if (Math.hypot(b.x - me.x, b.y - me.y) > VIEW) continue; // 子弹超出屏幕范围：不视为威胁
+    const ry = (me.y - 34.75) - b.y;
+    const vv = b.vx * b.vx + b.vy * b.vy;
+    if (vv < 1) continue;
+    const t = ((me.x - b.x) * b.vx + ry * b.vy) / vv; // 最近逼近时刻
+    if (t < 0 || t > 1.2) continue;
+    const cy = b.y + b.vy * t;
+    if (Math.hypot(b.x + b.vx * t - me.x, cy - (me.y - 34.75)) < 60) {
+      threats.push({ t, bx: b.x, by: b.y, bvx: b.vx, bvy: b.vy });
+    }
+  }
+  // 炼狱：额外将"即将发射的子弹"纳入威胁——敌枪口指向我的直线，以敌弹速外推为虚拟来袭弹
+  if (cpuDiff === 'inferno' && Math.hypot(foe.x - me.x, foe.y - me.y) <= VIEW) {
+    const foew = m.weapons[foe.i];
+    const esp = (foew && foew.speed) || BULLET_SPEED;
+    const ox = foe.x, oy = foe.y - 34.75;
+    const vdx = me.x - ox, vdy = (me.y - 34.75) - oy;
+    const vl = Math.hypot(vdx, vdy) || 1;
+    threats.push({ t: vl / esp, bx: ox, by: oy, bvx: (vdx / vl) * esp, bvy: (vdy / vl) * esp });
+  }
+  if (threats.length) {
+    const reactP = cpuDiff === 'normal' ? 0.9 : cpuDiff === 'hard' ? 0.5 : 0;
+    if (me.dodgeCd <= 0 && me.dodgeActT <= 0 && me.dodgeDelay <= 0 && !me.dodgePend) {
+      if (reactP > 0 && Math.random() < reactP) {
+        // 延迟反应：普通0.1~0.4秒（90%概率）、困难0.1秒（50%概率）
+        me.dodgePend = true;
+        me.dodgeDelay = cpuDiff === 'normal' ? 0.1 + Math.random() * 0.3 : 0.1;
+        me.dodgePlan = cpuDiff === 'inferno' ? planDodge(me, threats) : planDodgeSimple(me, threats);
+      } else {
+        me.dodgePlan = cpuDiff === 'inferno' ? planDodge(me, threats) : planDodgeSimple(me, threats);
+        me.dodgeActT = 0.35;
+        me.dodgeCd = 0.6;
+      }
+    }
+    if (me.dodgePend && me.dodgeDelay <= 0) {
+      me.dodgePend = false;
+      me.dodgeActT = 0.35;
+      me.dodgeCd = 0.6;
+    }
+  }
+  if (me.dodgeActT > 0 && me.dodgePlan) {
+    if (me.dodgePlan.dir < 0) inp.left = true;
+    if (me.dodgePlan.dir > 0) inp.right = true;
+    if (me.dodgePlan.jump) inp.jump = true; // 执行躲避路线
+  }
   return inp;
+}
+
+// 普通CPU基础闪避：水平来弹→跳过；陡直来弹→向穿越点反侧移动
+function planDodgeSimple(me, threats) {
+  const th = threats[0];
+  const horiz = Math.abs(th.bvy) < Math.abs(th.bvx) * 0.5;
+  const cx = th.bx + th.bvx * th.t;
+  return { dir: horiz ? 0 : (me.x < cx ? -1 : 1), jump: horiz };
+}
+
+// 炼狱CPU路线规划：候选（原地/左/右/跳/左跳/右跳），按敌弹方向与速度
+// 评估0.4秒后自身位置与所有来弹弹道的最小距离，取最小距离最大者
+function planDodge(me, threats) {
+  let best = { dir: 0, jump: false }, bestScore = -1;
+  for (const c of [[0, 0], [-1, 0], [1, 0], [0, 1], [-1, 1], [1, 1]]) {
+    let score = 1e9;
+    const px = me.x + c[0] * 262 * 0.4, py = (me.y - 34.75) - (c[1] ? 110 : 0);
+    for (const th of threats) {
+      const vv = th.bvx * th.bvx + th.bvy * th.bvy;
+      const t = Math.max(0.05, Math.min(1, ((px - th.bx) * th.bvx + (py - th.by) * th.bvy) / vv));
+      const d = Math.hypot(th.bx + th.bvx * t - px, th.by + th.bvy * t - py);
+      score = Math.min(score, d);
+    }
+    if (score > bestScore) { bestScore = score; best = { dir: c[0], jump: !!c[1] }; }
+  }
+  return best;
 }
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }

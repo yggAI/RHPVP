@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261210d';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261210d';
-import { Renderer } from './render.js?v=20261210d';
-import { Net } from './net.js?v=20261210d';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261210d';
+import { CharacterSprite } from './sprite.js?v=20261210q';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261210q';
+import { Renderer } from './render.js?v=20261210q';
+import { Net } from './net.js?v=20261210q';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261210q';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -189,8 +189,9 @@ function startLoop() {
         state.renderer.cricket = state.mode === 'cricket'; // 斗蛐蛐观战：镜头可跟随CPU1/CPU2或自由移动
         const tu = $('touch-ui');
         const showTouch = controls.mode === 'mobile' && state.match;
-        tu.style.display = showTouch ? 'block' : 'none';
-        tu.classList.toggle('cricket', state.mode === 'cricket'); // 斗蛐蛐：仅显示移动摇杆（自由镜头）
+        const cricketFollow = state.mode === 'cricket' && state.renderer.cricketCam !== 'free';
+        tu.style.display = showTouch && !cricketFollow ? 'block' : 'none'; // 跟随CPU1/CPU2观战时隐藏全部触控（含移动摇杆）
+        tu.classList.toggle('cricket', state.mode === 'cricket'); // 斗蛐蛐自由视角：仅显示移动摇杆（自由镜头）
         state.renderer.mobileAim = (showTouch && state.mode !== 'cricket') ? { dx: state.touch.ax, dy: state.touch.ay } : null; // 细红瞄准线（长度固定640）
         state.renderer.draw(view, state.sprites, state.localIndex, dt);
       }
@@ -199,15 +200,24 @@ function startLoop() {
   state.raf = requestAnimationFrame(frame);
 }
 
+/* 徽章归属：斗蛐蛐观战跟随CPU1/CPU2时显示对应CPU的技能与冷却；自由视角不显示EQ徽章 */
+function badgeIndex() {
+  if (state.mode === 'cricket' && state.renderer) {
+    return state.renderer.cricketCam === 'free' ? -1 : (state.renderer.cricketCam === 1 ? 1 : 0);
+  }
+  return state.localIndex;
+}
+
 function update(dt, now) {
   const m = state.match;
   if (!m) return;
 
   const eB = $('e-badge');
   if (eB) {
-    const ab = state.match && state.match.weapons && state.match.weapons[state.localIndex];
+    const bi = badgeIndex();
+    const ab = state.match && state.match.weapons && state.match.weapons[bi];
     const view = currentView();
-    const my = view && view.players[state.localIndex];
+    const my = view && view.players[bi];
     if (ab && ab.ability && my) {
       eB.style.display = '';
       eB.textContent = my.e > 0 ? 'E ' + my.e.toFixed(1) + 's' : 'E 就绪';
@@ -217,9 +227,9 @@ function update(dt, now) {
     // Q大招徽标：显示当前充能层数，>2点（即可释放）时高亮
     const qB = $('q-badge');
     if (qB) {
-      const w = state.match && state.match.weapons && state.match.weapons[state.localIndex];
+      const w = state.match && state.match.weapons && state.match.weapons[bi];
       const myView = currentView();
-      const me = myView && myView.players[state.localIndex];
+      const me = myView && myView.players[bi];
       if (w && w.ult && me) {
         qB.style.display = '';
         const ready = me.qc >= w.ult.minCharges;
@@ -389,10 +399,15 @@ function setupTouch() {
     T.jump = dy < -0.5;
     T.down = dy > 0.5;
   });
-  // 右摇杆：普攻方向+发射（推杆超过阈值即瞄准并发射）；辅助红线长度固定640不变
+  // 右摇杆：普攻方向+发射（推杆超过阈值即瞄准并发射）
+  // 方向恒为单位向量（推满超出底盘也归一化），辅助红线长度恒为640不变
   bindStick('joy-atk', 'knob-atk', (dx, dy, len) => {
     T.shoot = len > 0.28;
-    if (len > 0.28) { T.ax = dx / len; T.ay = dy / len; }
+    if (len > 0.28) {
+      const n = Math.hypot(dx, dy) || 1;
+      T.ax = dx / n;
+      T.ay = dy / n;
+    }
   });
   const bindBtn = (id, key) => {
     const el = document.getElementById(id);
@@ -548,7 +563,7 @@ function showCpuDiff(cpuChar) {
   $('cpu-tabs').style.display = 'none';
   const row = $('cpu-diff');
   row.innerHTML = '';
-  [['普通', 'normal'], ['困难', 'hard']].forEach(([label, diff]) => {
+  [['普通', 'normal'], ['困难', 'hard'], ['炼狱', 'inferno']].forEach(([label, diff]) => {
     const b = document.createElement('button');
     b.className = 'char-tab';
     b.textContent = label;
@@ -589,7 +604,7 @@ function cricketStep(step) {
     row.style.display = '';
     dRow.style.display = 'none';
   } else {
-    [['普通', 'normal'], ['困难', 'hard']].forEach(([label, diff]) => {
+    [['普通', 'normal'], ['困难', 'hard'], ['炼狱', 'inferno']].forEach(([label, diff]) => {
       const b = document.createElement('button');
       b.className = 'char-tab';
       b.textContent = label;
@@ -626,7 +641,7 @@ function startPractice(cpuChar, cpuDiff) {
   state.mode = 'practice';
   state.localIndex = 0;
   if (!Number.isInteger(cpuChar)) cpuChar = Math.floor(Math.random() * CHARACTERS.length); // 未指定时随机
-  if (cpuDiff !== 'normal') cpuDiff = 'hard'; // 默认困难CPU
+  if (cpuDiff !== 'normal' && cpuDiff !== 'inferno') cpuDiff = 'hard'; // 默认困难CPU（normal/困难/炼狱）
   const cpuSkin = Math.floor(Math.random() * CHARACTERS[cpuChar].skins.length); // 皮肤按该角色的皮肤数随机
   $('name-p1').textContent = 'YOU';
   $('name-p2').textContent = 'CPU·' + CHARACTERS[cpuChar].name; // 显示CPU随机到的植物
@@ -823,3 +838,10 @@ async function boot() {
 setControls(controls.mode);
 updateStageScale();
 boot();
+
+/* PWA：注册 Service Worker（静态资源离线缓存；http/https 环境下生效） */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

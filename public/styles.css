@@ -20,6 +20,7 @@ html, body {
   overflow: hidden;
   -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none; /* 阻止 iOS 长按系统呼出（配合 contextmenu 拦截，保障触控 UX） */
 }
 
 #app { position: fixed; inset: 0; }
@@ -168,6 +169,7 @@ canvas#game {
 .tagline { color: var(--muted); margin: 14px 0 26px; font-size: 14px; letter-spacing: .5px; }
 
 .menu-actions { display: flex; flex-direction: column; gap: 12px; }
+.menu-actions + .menu-actions { margin-top: 16px; } /* 相邻按钮组之间的分隔，避免按钮挤成一坨 */
 .join-row { display: flex; gap: 10px; }
 .join-row input {
   flex: 1;

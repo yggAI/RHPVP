@@ -1,5 +1,5 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
-import { ARENA, PLATFORMS } from './sim.js?v=20261210d';
+import { ARENA, PLATFORMS } from './sim.js?v=20261210q';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
 const VIEW_W = 1600;
@@ -139,14 +139,16 @@ export class Renderer {
     this.drawPlatforms(ctx);
 
     // 移动端瞄准辅助：平台之上、角色之下，从玩家枪口沿摇杆方向画细红线
+    // 红线长度恒为640世界单位（方向向量渲染前归一化，任何情况下长度不变）
     if (this.mobileAim && state.players[localIndex]) {
       const mp = state.players[localIndex];
       const mx0 = mp.x, my0 = mp.y - 34.75;
+      const nl = Math.hypot(this.mobileAim.dx, this.mobileAim.dy) || 1;
       ctx.strokeStyle = 'rgba(255,64,64,0.6)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(mx0, my0);
-      ctx.lineTo(mx0 + this.mobileAim.dx * 640, my0 + this.mobileAim.dy * 640);
+      ctx.lineTo(mx0 + (this.mobileAim.dx / nl) * 640, my0 + (this.mobileAim.dy / nl) * 640);
       ctx.stroke();
     }
 
