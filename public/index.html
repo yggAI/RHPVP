@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>究极植物 PVP · 2D 平台对战</title>
+<link rel="stylesheet" href="/styles.css?v=20261210d" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game"></canvas>
+
+    <!-- UI 舞台：1600x900 等比缩放 -->
+    <div id="stage">
+
+    <!-- 主菜单 -->
+    <section id="menu" class="screen active">
+      <div class="panel menu-panel">
+        <h1 class="logo">究极植物<span>PVP</span></h1>
+        <p class="tagline">选角色与皮肤 · 1v1 实时平台对战</p>
+        <div class="menu-actions">
+          <button id="btn-create" class="btn primary">创建房间</button>
+          <button id="btn-practice" class="btn">单人练习</button>
+          <button id="btn-cricket" class="btn">斗蛐蛐</button>
+          <button id="btn-settings" class="btn">设置</button>
+          <div class="join-row">
+            <input id="join-code" maxlength="4" placeholder="房间码" autocomplete="off" spellcheck="false" />
+            <button id="btn-join" class="btn">加入</button>
+          </div>
+        </div>
+        <p class="hint">创建房间后把 4 位房间码发给朋友，双方在线即可开战。</p>
+      </div>
+
+      <div class="char-picker">
+        <div class="char-tabs" id="char-tabs"></div>
+        <div class="char-preview"><img id="char-preview" alt="" /></div>
+        <div class="char-name" id="char-name">DOOM</div>
+        <div class="char-sub" id="char-sub">GATLING PEA</div>
+        <div class="skin-row" id="skin-row"></div>
+        <p class="picker-hint">点击角色名切换角色 · 点击小图切换皮肤</p>
+      </div>
+      <button id="btn-codex" class="btn ghost codex-btn">植物图鉴</button>
+    </section>
+    <section id="codex" class="screen">
+      <div class="panel codex-panel">
+        <h2>植物图鉴</h2>
+        <div id="codex-list" class="codex-list"></div>
+        <div class="menu-actions">
+          <button id="btn-codex-back" class="btn ghost">返回</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 房间等待 -->
+    <section id="settings" class="screen">
+      <div class="panel menu-panel">
+        <h2>设置</h2>
+        <div class="menu-actions">
+          <button id="btn-ctl-pc" class="btn">PC端操作</button>
+          <button id="btn-ctl-mobile" class="btn">移动端操作</button>
+        </div>
+        <div class="menu-actions">
+          <button id="btn-settings-back" class="btn">返回主菜单</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="cpu-pick" class="screen">
+      <div class="panel menu-panel">
+        <h2 id="cpu-pick-title">选择对手植物</h2>
+        <div class="char-tabs" id="cpu-tabs"></div>
+        <div class="char-tabs" id="cpu-diff" style="display:none"></div>
+        <p class="hint">对手皮肤随机。</p>
+        <div class="menu-actions">
+          <button id="btn-cpu-back" class="btn ghost">返回</button>
+        </div>
+      </div>
+    </section>
+    <section id="lobby" class="screen">
+      <div class="panel">
+        <h2>房间已创建</h2>
+        <div class="room-code" id="room-code">----</div>
+        <button id="btn-copy" class="btn small">复制房间码</button>
+        <p class="hint" id="lobby-status">等待对手加入…</p>
+        <button id="btn-leave" class="btn ghost">离开房间</button>
+      </div>
+    </section>
+
+    <!-- 对战 HUD -->
+    <div id="cam-ctrl" style="display:none; position:fixed; top:76px; left:50%; transform:translateX(-50%); gap:8px; z-index:6;">
+      <button class="char-tab" data-cam="0">跟随CPU1</button>
+      <button class="char-tab" data-cam="1">跟随CPU2</button>
+      <button class="char-tab" data-cam="free">自由移动</button>
+    </div>
+    <div id="touch-ui">
+      <div id="joy-move"><div class="joy-knob" id="knob-move"></div></div>
+      <div id="joy-atk"><div class="joy-knob" id="knob-atk"></div></div>
+      <button id="tb-e" class="pad-btn">E</button>
+      <button id="tb-q" class="pad-btn">Q</button>
+    </div>
+
+    <section id="hud" class="screen">
+      <div class="hud-top">
+        <div class="fighter left">
+          <div class="name" id="name-p1">YOU</div>
+          <div class="hpbar"><i id="hp-p1"></i></div>
+        </div>
+        <div class="round-info">
+          <div id="round-label">ROUND 1</div>
+          <div id="round-score">0 : 0</div>
+        </div>
+        <div class="fighter right">
+          <div class="name" id="name-p2">RIVAL</div>
+          <div class="hpbar"><i id="hp-p2"></i></div>
+        </div>
+      </div>
+      <div class="hud-bottom">
+        <span id="room-badge">ROOM ----</span>
+        <span id="ping-badge">-- ms</span>
+        <span id="e-badge" style="display:none">E 就绪</span>
+        <span id="q-badge" style="display:none">Q 充能</span>
+      </div>
+    </section>
+
+    <!-- 结算 -->
+    <section id="result" class="screen">
+      <div class="panel">
+        <h2 id="result-title">胜利</h2>
+        <p id="result-sub">2 : 0</p>
+        <div class="menu-actions">
+          <button id="btn-rematch" class="btn primary">再来一局</button>
+          <button id="btn-menu" class="btn">返回主菜单</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="toast"></div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.js?v=20261210d"></script>
+</body>
+</html>

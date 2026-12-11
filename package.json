@@ -1,0 +1,15 @@
+{
+  "name": "gatling-arena",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "2D platform shooter with cutout-rig characters, realtime 1v1 rooms on Vercel + Turso + Upstash",
+  "scripts": {
+    "dev": "node server/dev.mjs",
+    "start": "node server/dev.mjs",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.0"
+  }
+}

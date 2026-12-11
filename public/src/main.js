@@ -1,0 +1,825 @@
+/** App shell: menu, lobby, game loop, host/guest wiring. */
+import { CharacterSprite } from './sprite.js?v=20261210d';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261210d';
+import { Renderer } from './render.js?v=20261210d';
+import { Net } from './net.js?v=20261210d';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261210d';
+
+const $ = (id) => document.getElementById(id);
+const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
+
+function show(name) {
+  for (const k of Object.keys(screens)) screens[k].classList.toggle('active', k === name);
+}
+
+function toast(msg, ms = 2200) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+/* ---------------- 操作模式：PC / 移动端 ---------------- */
+const controls = {
+  mode: localStorage.getItem('ga.controls') || (('ontouchstart' in window || navigator.maxTouchPoints > 0) ? 'mobile' : 'pc'),
+};
+/* 网页等比缩放：UI舞台与画布视野同一比例 */
+function updateStageScale() {
+  const sc = Math.min(window.innerWidth / 1600, window.innerHeight / 900);
+  document.documentElement.style.setProperty('--stage-scale', String(sc));
+}
+window.addEventListener('resize', updateStageScale);
+
+function setControls(mode) {
+  controls.mode = mode;
+  localStorage.setItem('ga.controls', mode);
+  const pc = $('btn-ctl-pc'), mb = $('btn-ctl-mobile');
+  if (pc && mb) {
+    pc.style.color = mode === 'pc' ? '#ffd27a' : '';
+    pc.style.borderColor = mode === 'pc' ? '#ffd27a' : '';
+    mb.style.color = mode === 'mobile' ? '#ffd27a' : '';
+    mb.style.borderColor = mode === 'mobile' ? '#ffd27a' : '';
+  }
+}
+
+const input = {
+  keys: new Set(),
+  clickEdge: false,
+  mouse: null,
+  init() {
+    window.addEventListener('keydown', (e) => {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      this.keys.add(e.code);
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('mousemove', (e) => { this.mouse = { x: e.clientX, y: e.clientY }; });
+    window.addEventListener('mousedown', () => { this.keys.add('Mouse0'); this.clickEdge = true; });
+    window.addEventListener('mouseup', () => this.keys.delete('Mouse0'));
+  },
+  get() {
+    const k = this.keys;
+    const out = {
+      left: k.has('KeyA') || k.has('ArrowLeft'),
+      right: k.has('KeyD') || k.has('ArrowRight'),
+      jump: k.has('KeyW') || k.has('ArrowUp') || k.has('Space'),
+      shoot: k.has('KeyJ') || k.has('KeyK') || k.has('Mouse0') || this.clickEdge,
+      ability: k.has('KeyE'),
+      q: k.has('KeyQ'),
+      down: k.has('KeyS') || k.has('ArrowDown'),
+    };
+    const t = state.touch;
+    if (t) {
+      out.left = out.left || t.left;
+      out.right = out.right || t.right;
+      out.jump = out.jump || t.jump;
+      out.down = out.down || t.down;
+      out.shoot = out.shoot || t.shoot;
+      out.ability = out.ability || t.ability;
+      out.q = out.q || t.q;
+    }
+    const r = state.renderer;
+    if (controls.mode === 'mobile') {
+      // 移动端：普攻方向由摇杆决定（世界坐标 = 玩家 + 摇杆方向 × 距离）
+      const me = state.match && state.match.players ? state.match.players[state.localIndex] : null;
+      if (me) {
+        out.mx = me.x + t.ax * 640;
+        out.my = me.y - 34.75 + t.ay * 640;
+      }
+    } else if (r && this.mouse) {
+      // 客户端坐标 -> 世界坐标（letterbox 变换 + 相机偏移；world = (screen-off)/scale + cam）
+      out.mx = (this.mouse.x * r.dpr - r.offX) / r.scale + r.camX;
+      out.my = (this.mouse.y * r.dpr - r.offY) / r.scale + r.camY;
+    }
+    this.clickEdge = false;
+    return out;
+  },
+};
+
+const storedInt = (key, max) => {
+  const v = Number(localStorage.getItem(key));
+  return Number.isFinite(v) && v >= 0 && v <= max ? v : 0;
+};
+
+const selection = {
+  char: storedInt('ga.char', CHARACTERS.length - 1),
+  skin: storedInt('ga.skin', 1),
+};
+
+const state = {
+  touch: { left: false, right: false, jump: false, shoot: false, ability: false, q: false, ax: 1, ay: 0 },
+  mode: null,          // practice | host | guest
+  match: null,
+  sprites: [],
+  renderer: null,
+  net: null,
+  localIndex: 0,
+  acc: 0,
+  last: 0,
+  raf: 0,
+  remoteInput: { left: false, right: false, jump: false, shoot: false },
+  snaps: [],
+  lastSend: 0,
+  finished: false,
+};
+
+function viewFromMatch(m) {
+  return {
+    phase: m.phase,
+    round: m.round,
+    scores: m.scores,
+    cd: m.countdown,
+    players: m.players.map((p) => ({
+      x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, f: p.facing,
+      og: p.onGround, inv: p.hurtTimer > 0 ? 1 : 0, k: p.kick, d: p.dead, st: p.animState,
+      e: Math.round(p.abilityCd * 10) / 10, lk: p.lockT || 0, la: p.lockAnim || 0,
+      qk: p.qLockT || 0, qa: p.qLockAnim || 0,
+      qc: Math.round(p.qCharges || 0),
+    })),
+    bullets: m.bullets.map((b) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt]),
+  };
+}
+
+function viewFromSnap(s) {
+  return {
+    phase: s.phase,
+    round: s.round,
+    scores: s.scores,
+    cd: s.cd,
+    players: s.p.map((p) => ({
+      x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, f: p.f,
+      og: p.og === 1, inv: p.inv === 1, k: p.k, d: p.d === 1, st: p.st,
+      e: p.e || 0, lk: p.lk || 0, la: p.la || 0, qk: p.qk || 0, qa: p.qa || 0, qc: p.qc || 0,
+    })),
+    bullets: s.b || [],
+  };
+}
+
+function lerpView(a, b, t) {
+  const out = {
+    phase: b.phase, round: b.round, scores: b.scores, cd: b.cd,
+    players: [], bullets: b.bullets,
+  };
+  for (let i = 0; i < 2; i++) {
+    const pa = a.players[i], pb = b.players[i];
+    out.players.push({
+      x: pa.x + (pb.x - pa.x) * t,
+      y: pa.y + (pb.y - pa.y) * t,
+      vx: pb.vx, vy: pb.vy, hp: pb.hp, f: pb.f,
+      og: pb.og, inv: pb.inv, k: pb.k, d: pb.d, st: pb.st,
+      e: pb.e || 0, lk: pb.lk || 0, la: pb.la || 0, qk: pb.qk || 0, qa: pb.qa || 0, qc: pb.qc || 0,
+    });
+  }
+  return out;
+}
+
+function startLoop() {
+  state.last = performance.now();
+  cancelAnimationFrame(state.raf);
+  const frame = (now) => {
+    state.raf = requestAnimationFrame(frame); // 先续帧：单帧异常不会终止循环
+    try {
+      const dt = Math.min(0.25, (now - state.last) / 1000); // 低帧率机器最多补偿0.25s
+      state.last = now;
+      update(dt, now);
+      state.renderer.update(dt);
+      const view = currentView();
+      if (view) {
+        state.renderer.cricket = state.mode === 'cricket'; // 斗蛐蛐观战：镜头可跟随CPU1/CPU2或自由移动
+        const tu = $('touch-ui');
+        const showTouch = controls.mode === 'mobile' && state.match;
+        tu.style.display = showTouch ? 'block' : 'none';
+        tu.classList.toggle('cricket', state.mode === 'cricket'); // 斗蛐蛐：仅显示移动摇杆（自由镜头）
+        state.renderer.mobileAim = (showTouch && state.mode !== 'cricket') ? { dx: state.touch.ax, dy: state.touch.ay } : null; // 细红瞄准线（长度固定640）
+        state.renderer.draw(view, state.sprites, state.localIndex, dt);
+      }
+    } catch (err) { console.error('frame error:', err); }
+  };
+  state.raf = requestAnimationFrame(frame);
+}
+
+function update(dt, now) {
+  const m = state.match;
+  if (!m) return;
+
+  const eB = $('e-badge');
+  if (eB) {
+    const ab = state.match && state.match.weapons && state.match.weapons[state.localIndex];
+    const view = currentView();
+    const my = view && view.players[state.localIndex];
+    if (ab && ab.ability && my) {
+      eB.style.display = '';
+      eB.textContent = my.e > 0 ? 'E ' + my.e.toFixed(1) + 's' : 'E 就绪';
+      eB.style.color = my.e > 0 ? '#5a6678' : '#ffd27a';
+    } else eB.style.display = 'none';
+
+    // Q大招徽标：显示当前充能层数，>2点（即可释放）时高亮
+    const qB = $('q-badge');
+    if (qB) {
+      const w = state.match && state.match.weapons && state.match.weapons[state.localIndex];
+      const myView = currentView();
+      const me = myView && myView.players[state.localIndex];
+      if (w && w.ult && me) {
+        qB.style.display = '';
+        const ready = me.qc >= w.ult.minCharges;
+        qB.textContent = ready ? 'Q 就绪 ' + me.qc : 'Q 充能 ' + me.qc + '/' + w.ult.minCharges;
+        qB.style.color = ready ? '#ff8a9a' : '#5a6678';
+      } else qB.style.display = 'none';
+    }
+  }
+  if (state.net && now - (update._pingAt || 0) > 1000) {
+    update._pingAt = now;
+    $('ping-badge').textContent = state.mode === 'practice' ? '-- ms' : (state.net.ping || 0) + ' ms';
+  }
+
+  if (state.mode === 'host') {
+    state.acc += dt;
+    let steps = 0;
+    while (state.acc >= DT && steps < 15) {
+      stepMatch(m, [input.get(), state.remoteInput]);
+      state.acc -= DT;
+      steps++;
+      if (m.tick % 3 === 0) state.net.send(snapshot(m));
+      handlePhaseChange();
+    }
+    state.acc = Math.min(state.acc, DT); // 机器过慢时丢弃积压，避免恢复后快进
+  } else if (state.mode === 'practice') {
+    state.acc += dt;
+    let steps = 0;
+    while (state.acc >= DT && steps < 15) {
+      stepMatch(m, [input.get(), aiInput(m, m.players[1])]);
+      state.acc -= DT;
+      steps++;
+      handlePhaseChange();
+    }
+    state.acc = Math.min(state.acc, DT); // 机器过慢时丢弃积压，避免恢复后快进
+  } else if (state.mode === 'cricket') {
+    // 斗蛐蛐：CPU1 与 CPU2 全 AI 对战；自由镜头时 WASD 移动画面
+    if (state.renderer.cricketCam === 'free') {
+      const inp = input.get();
+      const sp = 560 * dt;
+      const r = state.renderer;
+      if (inp.left) r.camX -= sp;
+      if (inp.right) r.camX += sp;
+      if (inp.jump) r.camY -= sp;
+      if (inp.down) r.camY += sp;
+    }
+    state.acc += dt;
+    let steps = 0;
+    while (state.acc >= DT && steps < 15) {
+      stepMatch(m, [aiInput(m, m.players[0]), aiInput(m, m.players[1])]);
+      state.acc -= DT;
+      steps++;
+      handlePhaseChange();
+    }
+    state.acc = Math.min(state.acc, DT);
+  } else if (state.mode === 'guest') {
+    if (now - state.lastSend > 1000 / 60) {
+      state.lastSend = now;
+      state.net.send({ t: 'input', ...input.get() });
+    }
+  }
+}
+
+function handlePhaseChange() {
+  const m = state.match;
+  if (state.mode === 'guest') return;
+  if (m.phase === 'matchEnd' && !state.finished) {
+    state.finished = true;
+    showResult(m.winner === state.localIndex);
+    if (state.mode === 'host') {
+      state.net.send({ t: 'end', winner: m.winner, scores: m.scores });
+      fetch('/api/match/history', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          roomCode: state.net.code,
+          hostName: 'HOST',
+          guestName: 'GUEST',
+          hostScore: m.scores[0],
+          guestScore: m.scores[1],
+          winner: m.winner,
+          durationS: Math.round(m.tick / 60),
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    }
+  }
+  updateHud();
+}
+
+function updateHud() {
+  const m = state.match;
+  if (!m) return;
+  const pct = (hp) => Math.max(0, Math.min(100, (hp / MAX_HP) * 100)) + '%';
+  $('hp-p1').style.width = pct(m.players[0].hp);
+  $('hp-p2').style.width = pct(m.players[1].hp);
+  $('round-score').textContent = `${m.scores[0]} : ${m.scores[1]}`;
+  $('round-label').textContent = `ROUND ${m.round}`;
+}
+
+function updateHudFromSnap(s) {
+  const pct = (hp) => Math.max(0, Math.min(100, (hp / MAX_HP) * 100)) + '%';
+  $('hp-p1').style.width = pct(s.p[0].hp);
+  $('hp-p2').style.width = pct(s.p[1].hp);
+  $('round-score').textContent = `${s.scores[0]} : ${s.scores[1]}`;
+  $('round-label').textContent = `ROUND ${s.round}`;
+}
+
+function currentView() {
+  const m = state.match;
+  if (state.mode === 'guest') {
+    const buf = state.snaps;
+    if (buf.length === 0) return null;
+    if (buf.length === 1) return viewFromSnap(buf[0].s);
+    const latest = buf[buf.length - 1];
+    const renderTick = latest.s.tick - 7; // ~115 ms interpolation delay
+    let a = buf[0], b = buf[buf.length - 1];
+    for (let i = 0; i < buf.length - 1; i++) {
+      if (buf[i].s.tick <= renderTick && buf[i + 1].s.tick >= renderTick) {
+        a = buf[i]; b = buf[i + 1]; break;
+      }
+    }
+    const span = Math.max(1, b.s.tick - a.s.tick);
+    const t = Math.min(1, Math.max(0, (renderTick - a.s.tick) / span));
+    return lerpView(viewFromSnap(a.s), viewFromSnap(b.s), t);
+  }
+  return viewFromMatch(m);
+}
+
+/* ---------------- 移动端摇杆与技能按钮 ---------------- */
+function setupTouch() {
+  const T = state.touch;
+  const bindStick = (baseId, knobId, onMove) => {
+    const base = document.getElementById(baseId);
+    const knob = document.getElementById(knobId);
+    let pid = null;
+    const setKnob = (dx, dy) => { knob.style.transform = `translate(${dx * 42}px, ${dy * 42}px)`; };
+    const handle = (e) => {
+      if (e.pointerId !== pid) return;
+      const r = base.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2);
+      const len = Math.hypot(dx, dy);
+      if (len > 1) { dx /= len; dy /= len; }
+      setKnob(dx, dy);
+      onMove(dx, dy, len);
+    };
+    base.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      pid = e.pointerId;
+      try { base.setPointerCapture(pid); } catch (_) {}
+      handle(e);
+    });
+    base.addEventListener('pointermove', handle);
+    const end = (e) => {
+      if (e.pointerId !== pid) return;
+      pid = null;
+      setKnob(0, 0);
+      onMove(0, 0, 0);
+    };
+    base.addEventListener('pointerup', end);
+    base.addEventListener('pointercancel', end);
+  };
+  // 左摇杆：移动（左右推动+上推跳）；斗蛐蛐自由镜头时兼作镜头移动摇杆（下推=下移）
+  bindStick('joy-move', 'knob-move', (dx, dy) => {
+    T.left = dx < -0.32;
+    T.right = dx > 0.32;
+    T.jump = dy < -0.5;
+    T.down = dy > 0.5;
+  });
+  // 右摇杆：普攻方向+发射（推杆超过阈值即瞄准并发射）；辅助红线长度固定640不变
+  bindStick('joy-atk', 'knob-atk', (dx, dy, len) => {
+    T.shoot = len > 0.28;
+    if (len > 0.28) { T.ax = dx / len; T.ay = dy / len; }
+  });
+  const bindBtn = (id, key) => {
+    const el = document.getElementById(id);
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); T[key] = true; el.classList.add('on'); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) =>
+      el.addEventListener(ev, () => { T[key] = false; el.classList.remove('on'); }));
+  };
+  bindBtn('tb-e', 'ability');
+  bindBtn('tb-q', 'q');
+}
+
+function showResult(won) {
+  const m = state.match;
+  if (state.mode === 'cricket') {
+    const winnerName = m.winner === 0 ? $('name-p1').textContent : $('name-p2').textContent;
+    $('result-title').textContent = winnerName + ' 获胜';
+    $('result-title').style.color = '#ffd27a';
+  } else {
+    $('result-title').textContent = won ? '胜利' : '失败';
+    $('result-title').style.color = won ? '#ffd27a' : '#ff5566';
+  }
+  $('result-sub').textContent = `${m.scores[0]} : ${m.scores[1]}`;
+  show('result');
+}
+
+/* ---------------- character picker ---------------- */
+function saveSelection() {
+  localStorage.setItem('ga.char', String(selection.char));
+  localStorage.setItem('ga.skin', String(selection.skin));
+}
+
+function renderCharPicker() {
+  const tabs = $('char-tabs');
+  tabs.innerHTML = '';
+  CHARACTERS.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'char-tab' + (i === selection.char ? ' active' : '');
+    b.textContent = c.name;
+    b.onclick = () => {
+      selection.char = i;
+      selection.skin = 0;
+      saveSelection();
+      renderCharPicker();
+    };
+    tabs.appendChild(b);
+  });
+
+  const c = CHARACTERS[selection.char];
+  $('char-preview').src = c.skins[selection.skin].file;
+  $('char-name').textContent = c.name;
+  $('char-sub').textContent = c.subtitle;
+
+  const row = $('skin-row');
+  row.innerHTML = '';
+  c.skins.forEach((sk, i) => {
+    const b = document.createElement('button');
+    b.className = 'skin-btn' + (i === selection.skin ? ' active' : '');
+    b.innerHTML = `<img src="${sk.file}" alt="" /><span>${sk.name}</span>`;
+    b.onclick = () => {
+      selection.skin = i;
+      saveSelection();
+      renderCharPicker();
+    };
+    row.appendChild(b);
+  });
+}
+
+function applyRoster(hostChar, hostSkin, guestChar, guestSkin) {
+  const a = characterAt(hostChar, hostSkin);
+  const b = characterAt(guestChar, guestSkin);
+  state.sprites = [new CharacterSprite(a.skin.img), new CharacterSprite(b.skin.img)];
+}
+
+function startMessage(net) {
+  const pi = net.peerInfo || {};
+  return {
+    t: 'start',
+    seed: state.match.seed,
+    hostChar: selection.char,
+    hostSkin: selection.skin,
+    guestChar: pi.guestChar ?? 0,
+    guestSkin: pi.guestSkin ?? 0,
+  };
+}
+
+function weaponsFor(charA, charB) {
+  return [CHARACTERS[charA]?.weapon, CHARACTERS[charB]?.weapon];
+}
+
+function startGame(hostChar, hostSkin, guestChar, guestSkin) {
+  applyRoster(hostChar, hostSkin, guestChar, guestSkin);
+  state.weapons = weaponsFor(hostChar, guestChar);
+  state.match = createMatch(Date.now() & 0xffff, state.weapons);
+  state.finished = false;
+  state.acc = 0;
+  state.snaps = [];
+  state.renderer.camInit = false; // 重置镜头：新模式重新定位
+  state.renderer.cricketCam = 0;  // 斗蛐蛐默认跟随CPU1
+  document.querySelectorAll('#cam-ctrl button').forEach((x, i) => {
+    x.style.color = i === 0 ? '#ffd27a' : '';
+    x.style.borderColor = i === 0 ? '#ffd27a' : '';
+  });
+  const cc = $('cam-ctrl');
+  if (cc) cc.style.display = state.mode === 'cricket' ? 'flex' : 'none';
+  show('hud');
+  startLoop();
+}
+
+/* ---------------- practice ---------------- */
+function renderCodex() {
+  const list = $('codex-list');
+  list.innerHTML = '';
+  CHARACTERS.forEach((c, i) => {
+    const item = document.createElement('div');
+    item.className = 'codex-item';
+    const attack = c.codex && c.codex.attack ? c.codex.attack : '—';
+    const ability = c.codex && c.codex.ability ? c.codex.ability : '无 E 技能';
+    const ult = c.codex && c.codex.ult ? `<p><b>Q 大招</b>${c.codex.ult}</p>` : '';
+    item.innerHTML = `
+      <h3>${i + 1}. ${c.name}</h3>
+      <div class="codex-sub">${c.subtitle} · HP <span class="codex-hp">${MAX_HP}</span></div>
+      <p><b>普攻</b>${attack}</p>
+      <p><b>E 技能</b>${ability}</p>${ult}`;
+    list.appendChild(item);
+  });
+}
+
+function openCpuPick() {
+  state.pendingCpuChar = null;
+  $('cpu-pick-title').textContent = '选择对手植物';
+  const row = $('cpu-tabs');
+  row.innerHTML = '';
+  CHARACTERS.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'char-tab';
+    b.textContent = c.name;
+    b.onclick = () => showCpuDiff(i);
+    row.appendChild(b);
+  });
+  const rnd = document.createElement('button');
+  rnd.className = 'char-tab';
+  rnd.textContent = '随机对手';
+  rnd.onclick = () => showCpuDiff(Math.floor(Math.random() * CHARACTERS.length));
+  row.appendChild(rnd);
+  $('cpu-tabs').style.display = '';
+  $('cpu-diff').style.display = 'none';
+  show('cpu-pick');
+}
+
+function showCpuDiff(cpuChar) {
+  state.pendingCpuChar = cpuChar;
+  $('cpu-pick-title').textContent = '选择对手难度';
+  $('cpu-tabs').style.display = 'none';
+  const row = $('cpu-diff');
+  row.innerHTML = '';
+  [['普通', 'normal'], ['困难', 'hard']].forEach(([label, diff]) => {
+    const b = document.createElement('button');
+    b.className = 'char-tab';
+    b.textContent = label;
+    b.onclick = () => startPractice(state.pendingCpuChar, diff);
+    row.appendChild(b);
+  });
+  row.style.display = '';
+}
+
+/* ---------------- 斗蛐蛐：CPU1 vs CPU2 ---------------- */
+function openCricketPick() {
+  state.cricketCfg = { c1: null, d1: null, c2: null, d2: null };
+  cricketStep(0);
+}
+
+function cricketStep(step) {
+  const cfg = state.cricketCfg;
+  const row = $('cpu-tabs');
+  const dRow = $('cpu-diff');
+  row.innerHTML = '';
+  dRow.innerHTML = '';
+  const isPlantStep = step === 0 || step === 2;
+  const who = step <= 1 ? 'CPU1' : 'CPU2';
+  $('cpu-pick-title').textContent = '选择 ' + who + (isPlantStep ? ' 植物' : ' 难度');
+  if (isPlantStep) {
+    CHARACTERS.forEach((c, i) => {
+      const b = document.createElement('button');
+      b.className = 'char-tab';
+      b.textContent = c.name;
+      b.onclick = () => { cfg['c' + (step === 0 ? 1 : 2)] = i; cricketStep(step + 1); };
+      row.appendChild(b);
+    });
+    const rnd = document.createElement('button');
+    rnd.className = 'char-tab';
+    rnd.textContent = '随机';
+    rnd.onclick = () => { cfg['c' + (step === 0 ? 1 : 2)] = Math.floor(Math.random() * CHARACTERS.length); cricketStep(step + 1); };
+    row.appendChild(rnd);
+    row.style.display = '';
+    dRow.style.display = 'none';
+  } else {
+    [['普通', 'normal'], ['困难', 'hard']].forEach(([label, diff]) => {
+      const b = document.createElement('button');
+      b.className = 'char-tab';
+      b.textContent = label;
+      b.onclick = () => {
+        cfg['d' + (step === 1 ? 1 : 2)] = diff;
+        if (step === 3) startCricket(); // 最后一步：CPU2难度选完即开局
+        else cricketStep(step + 1);
+      };
+      dRow.appendChild(b);
+    });
+    row.style.display = 'none';
+    dRow.style.display = '';
+  }
+  show('cpu-pick');
+}
+
+function startCricket() {
+  const { c1, d1, c2, d2 } = state.cricketCfg;
+  show('menu');
+  state.mode = 'cricket';
+  state.localIndex = 0;
+  const s1 = Math.floor(Math.random() * CHARACTERS[c1].skins.length); // 皮肤随机
+  const s2 = Math.floor(Math.random() * CHARACTERS[c2].skins.length);
+  $('name-p1').textContent = 'CPU1·' + CHARACTERS[c1].name;
+  $('name-p2').textContent = 'CPU2·' + CHARACTERS[c2].name;
+  $('room-badge').textContent = 'CRICKET';
+  $('ping-badge').textContent = '-- ms';
+  startGame(c1, s1, c2, s2);
+  state.match.cpuDiffs = [d1, d2];
+}
+
+function startPractice(cpuChar, cpuDiff) {
+  show('menu');
+  state.mode = 'practice';
+  state.localIndex = 0;
+  if (!Number.isInteger(cpuChar)) cpuChar = Math.floor(Math.random() * CHARACTERS.length); // 未指定时随机
+  if (cpuDiff !== 'normal') cpuDiff = 'hard'; // 默认困难CPU
+  const cpuSkin = Math.floor(Math.random() * CHARACTERS[cpuChar].skins.length); // 皮肤按该角色的皮肤数随机
+  $('name-p1').textContent = 'YOU';
+  $('name-p2').textContent = 'CPU·' + CHARACTERS[cpuChar].name; // 显示CPU随机到的植物
+  $('room-badge').textContent = 'PRACTICE';
+  $('ping-badge').textContent = '-- ms';
+  startGame(selection.char, selection.skin, cpuChar, cpuSkin);
+  state.match.cpuDiff = cpuDiff; // AI难度：normal=瞄准带±15°随机偏移，hard=精确瞄准
+}
+
+/* ---------------- online ---------------- */
+async function createRoom() {
+  try {
+    const net = new Net();
+    const r = await net.createRoom('HOST', selection.char, selection.skin);
+    state.net = net;
+    state.mode = 'host';
+    state.localIndex = 0;
+    state.finished = false;
+    state.snaps = [];
+
+    $('room-code').textContent = r.code;
+    $('room-badge').textContent = 'ROOM ' + r.code;
+    $('name-p1').textContent = 'YOU (HOST)';
+    $('name-p2').textContent = 'RIVAL';
+    show('lobby');
+
+    net.onOpen = () => {
+      const pi = net.peerInfo || {};
+      startGame(selection.char, selection.skin, pi.guestChar ?? 0, pi.guestSkin ?? 0);
+      net.send(startMessage(net));
+    };
+    net.onMessage = (msg) => {
+      if (msg.t === 'input') {
+        state.remoteInput = {
+          left: !!msg.left, right: !!msg.right, jump: !!msg.jump, shoot: !!msg.shoot,
+          ability: !!msg.ability,
+          q: !!msg.q,
+          mx: Number(msg.mx), my: Number(msg.my),
+        };
+      }
+      else if (msg.t === 'rematch') { resetForRematch(); net.send(startMessage(net)); }
+    };
+    net.onClose = () => {
+      if (state.mode === 'host') { toast('对手已断开'); cleanupToMenu(); }
+    };
+    net.onPeerJoin = () => {
+      $('lobby-status').textContent = '对手已加入，正在建立连接…';
+    };
+    await net.hostWaitForGuest(() => {
+      $('lobby-status').textContent = '对手已加入，正在建立连接…';
+    });
+  } catch (e) {
+    toast('创建房间失败：' + e.message);
+  }
+}
+
+async function joinRoom() {
+  const code = $('join-code').value.trim().toUpperCase();
+  if (code.length !== 4) { toast('请输入 4 位房间码'); return; }
+  try {
+    const net = new Net();
+    const r = await net.joinRoom(code, 'GUEST', selection.char, selection.skin);
+    state.net = net;
+    state.mode = 'guest';
+    state.localIndex = 1;
+    state.finished = false;
+    state.snaps = [];
+    state.match = createMatch(0);
+
+    $('name-p1').textContent = 'RIVAL';
+    $('name-p2').textContent = 'YOU (GUEST)';
+    $('room-badge').textContent = 'ROOM ' + r.code;
+    show('hud');
+
+    net.onMessage = (msg) => {
+      if (msg.t === 'start') {
+        startGame(
+          msg.hostChar ?? 0, msg.hostSkin ?? 0,
+          msg.guestChar ?? selection.char, msg.guestSkin ?? selection.skin,
+        );
+      } else if (msg.t === 'snap') {
+        state.snaps.push({ s: msg, at: performance.now() });
+        if (state.snaps.length > 30) state.snaps.shift();
+        updateHudFromSnap(msg);
+      } else if (msg.t === 'end') {
+        state.finished = true;
+        state.match.scores = msg.scores;
+        state.match.phase = 'matchEnd';
+        showResult(msg.winner === state.localIndex);
+      }
+    };
+    net.onOpen = () => {
+      toast('已连接，等待开始…');
+      net.startPing();
+    };
+    net.onClose = () => {
+      toast('连接已断开');
+      cleanupToMenu();
+    };
+    await net.guestConnect();
+  } catch (e) {
+    toast('加入失败：' + e.message);
+  }
+}
+
+function resetForRematch() {
+  state.match = createMatch(Date.now() & 0xffff, state.weapons);
+  state.finished = false;
+  state.snaps = [];
+  state.acc = 0;
+  show('hud');
+  startLoop();
+}
+
+function cleanupToMenu() {
+  cancelAnimationFrame(state.raf);
+  state.net?.leave();
+  state.net?.destroy();
+  state.net = null;
+  state.match = null;
+  state.mode = null;
+  state.snaps = [];
+  state.sprites.forEach((s) => { s.roll = 0; s.flash = 0; });
+  state.renderer.clearIdle(); // 清掉画布上的对局残影
+  show('menu');
+}
+
+/* ---------------- boot ---------------- */
+async function boot() {
+  input.init();
+  state.renderer = new Renderer($('game'));
+  await loadAllCharacters();
+  state.renderer.setBulletImage(await loadImage('/assets/ref/doombullet.png'), 1);
+  state.renderer.setBulletImage(await loadImage('/assets/ref/doombullet_big.png'), 2);
+  state.renderer.setBulletImage(await loadImage('/assets/ref/cherrybullet.png'), 3);
+  state.renderer.setBulletImage(await loadImage('/assets/ref/peabullet.png'), 4); // 狙击豌豆弹
+  state.renderer.lockImg = await loadImage('/assets/ref/crosshair.png'); // 狙击锁定准心
+  state.renderer.heartImg = await loadImage('/assets/ref/accurate_heart.png'); // Q大招准心
+  applyRoster(selection.char, selection.skin, selection.char === 0 ? 1 : 0, 0);
+  renderCharPicker();
+
+  window.__game = state;
+  window.addEventListener('pagehide', () => { state.net?.leave(); });
+  // 禁用右键检查：屏蔽右键菜单与开发者工具快捷键（F12 / Ctrl+Shift+I/J/C / Ctrl+U）
+  window.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'F12'
+      || (e.ctrlKey && e.shiftKey && ['KeyI', 'KeyJ', 'KeyC'].includes(e.code))
+      || (e.ctrlKey && e.code === 'KeyU')) {
+      e.preventDefault();
+    }
+  });
+  $('btn-practice').addEventListener('click', openCpuPick);
+  $('btn-cricket').addEventListener('click', openCricketPick);
+  // 斗蛐蛐镜头控制：跟随CPU1 / 跟随CPU2 / 自由移动（WASD）
+  document.querySelectorAll('#cam-ctrl button').forEach((b) => {
+    b.addEventListener('click', () => {
+      const v = b.dataset.cam;
+      state.renderer.cricketCam = v === 'free' ? 'free' : Number(v);
+      document.querySelectorAll('#cam-ctrl button').forEach((x) => {
+        x.style.color = '';
+        x.style.borderColor = '';
+      });
+      b.style.color = '#ffd27a';
+      b.style.borderColor = '#ffd27a';
+    });
+  });
+  $('btn-cpu-back').addEventListener('click', () => show('menu'));
+  $('btn-codex').addEventListener('click', () => { renderCodex(); show('codex'); });
+  $('btn-codex-back').addEventListener('click', () => show('menu'));
+  $('btn-create').addEventListener('click', createRoom);
+  $('btn-join').addEventListener('click', joinRoom);
+  $('join-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
+  $('btn-copy').addEventListener('click', async () => {
+    const code = $('room-code').textContent;
+    try { await navigator.clipboard.writeText(code); toast('房间码已复制'); }
+    catch (e) { toast('复制失败，请手动记录：' + code); }
+  });
+  $('btn-leave').addEventListener('click', cleanupToMenu);
+  $('btn-menu').addEventListener('click', cleanupToMenu);
+  $('btn-settings').addEventListener('click', () => show('settings'));
+  $('btn-ctl-pc').addEventListener('click', () => setControls('pc'));
+  $('btn-ctl-mobile').addEventListener('click', () => setControls('mobile'));
+  $('btn-settings-back').addEventListener('click', () => show('menu'));
+  setupTouch();
+  $('btn-rematch').addEventListener('click', () => {
+    if (state.mode === 'host') { resetForRematch(); state.net.send(startMessage(state.net)); }
+    else if (state.mode === 'guest') { state.net.send({ t: 'rematch' }); toast('等待房主开始…'); }
+    else if (state.mode === 'practice') { resetForRematch(); }
+    else if (state.mode === 'cricket' && state.cricketCfg) { startCricket(); }
+  });
+}
+
+setControls(controls.mode);
+updateStageScale();
+boot();
