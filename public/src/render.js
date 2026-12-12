@@ -1,5 +1,5 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
-import { ARENA, PLATFORMS } from './sim.js?v=20261210q';
+import { ARENA, PLATFORMS } from './sim.js?v=20261212c';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
 const VIEW_W = 1600;
@@ -17,6 +17,8 @@ export class Renderer {
     this.maskBands = '';   // letterbox遮罩方向缓存
     this.lockImg = null;   // 狙击锁定准心贴图
     this.heartImg = null;  // Q大招准心贴图（accurate_heart）
+    this.doomBlastImg = null; // [毁灭菇爆炸]特效图（紫云高350px）
+    this.bigFx = [];       // 大型持续特效（毁灭菇爆炸：爆炸云+淡紫覆盖圈）
     this.lockSpin = 0;     // 准心持续旋转角
     this.shake = 0;
     this.camX = 0;      // 相机左上角（世界坐标）
@@ -67,15 +69,25 @@ export class Renderer {
     this.bulletImages[bt] = img;
   }
 
+  setDoomBlastImage(img) {
+    this.doomBlastImg = img;
+  }
+
   addFx(list) {
     for (const [type, x, y, dir] of list) {
       if (type === 'muzzle') this.burst(x, y, dir, 7, ['#ffd27a', '#ff7a3c', '#ff3b3b'], 260, 0.28);
+      else if (type === 'dash') { this.burst(x, y - 34.75, dir, 12, ['#ffd27a', '#ff9a3c', '#ffe9b8'], 320, 0.34); this.shake = Math.max(this.shake, 3); } // 闪避瞬移：橙金残影
       else if (type === 'hit') this.burst(x, y, dir, 12, ['#ff5566', '#d3273b', '#ffd0d0'], 340, 0.4);
       else if (type === 'jump') this.burst(x, y, 0, 6, ['#9aa3ad', '#6b737d'], 120, 0.35, true);
       else if (type === 'land') { this.burst(x, y, 0, 8, ['#9aa3ad', '#6b737d'], 150, 0.4, true); this.shake = Math.max(this.shake, 4); }
       else if (type === 'ko') { this.burst(x, y, dir, 26, ['#ff5566', '#ffd27a', '#7a1f2b'], 520, 0.8); this.shake = 12; }
       else if (type === 'lockhit') { this.burst(x, y, 0, 18, ['#ff5566', '#ffd27a', '#ffffff'], 420, 0.5); this.shake = 10; }
       else if (type === 'lockbig') { this.burst(x, y, 0, 30, ['#ff2233', '#ffd27a', '#ffffff', '#ff5566'], 560, 0.7); this.shake = 14; }
+      else if (type === 'doomblast') { // [毁灭菇爆炸]：爆炸云图（紫云高350px）+ 半透明淡紫覆盖圈（半径400）
+        this.bigFx.push({ x, y, life: 0.95, max: 0.95 });
+        this.burst(x, y - 120, 0, 26, ['#b48ae0', '#8a5cc8', '#e6d4ff', '#6a3fa0'], 480, 0.7);
+        this.shake = Math.max(this.shake, 13);
+      }
     }
   }
 
@@ -97,6 +109,10 @@ export class Renderer {
 
   update(dt) {
     this.shake = Math.max(0, this.shake - dt * 30);
+    for (let i = this.bigFx.length - 1; i >= 0; i--) {
+      this.bigFx[i].life -= dt;
+      if (this.bigFx[i].life <= 0) this.bigFx.splice(i, 1);
+    }
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;
@@ -157,6 +173,13 @@ export class Renderer {
     for (const { p, i } of order) {
       const spr = sprites[i];
       if (!spr) continue;
+      if ((p.ds || 0) > 0) { // 毁灭菇特殊状态：淡紫光环
+        const pulse = 0.16 + 0.07 * Math.sin(performance.now() / 90); // 呼吸明暗
+        ctx.fillStyle = `rgba(190,140,230,${pulse.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y - 34.75, 62, 0, Math.PI * 2);
+        ctx.fill();
+      }
       spr.update(
         {
           vx: p.vx, vy: p.vy,
@@ -200,12 +223,27 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
 
+    // [毁灭菇爆炸]：半透明淡紫覆盖圈（半径400）+ 爆炸云图（紫云高350px，云底落在爆点上）
+    for (const f of this.bigFx) {
+      const a = Math.max(0, f.life / f.max);
+      ctx.globalAlpha = 0.30 * a;
+      ctx.fillStyle = '#c9a6ef';
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, 400, 0, Math.PI * 2);
+      ctx.fill();
+      if (this.doomBlastImg) {
+        ctx.globalAlpha = Math.min(1, a * 1.9);
+        const w = this.doomBlastImg.width * (350 / this.doomBlastImg.height);
+        ctx.drawImage(this.doomBlastImg, f.x - w / 2, f.y - 350, w, 350);
+      }
+      ctx.globalAlpha = 1;
+    }
+
     this.drawEnemyIndicator(ctx, state, localIndex);
 
     if (state.phase === 'countdown') this.drawCountdown(ctx, state);
     if (state.phase === 'roundEnd') this.drawRoundBanner(ctx, state);
     this.drawViewMask(ctx); // 等比缩放：视野外地图内容遮罩（修复压扁窗口看到整张地图）
-    if (state.phase === 'matchEnd') this.drawMatchBanner(ctx, state);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
@@ -323,7 +361,7 @@ export class Renderer {
     const ang = Math.atan2(vy || 0, vx || 1);
     const img = this.bulletImages[bt];
     if (img) {
-      const size = bt === 2 ? 73.5 : bt === 3 ? 36.75 : 24.5; // 终结弹300%、樱桃弹150%，普通弹24.5
+      const size = bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : 24.5; // 大毁灭子弹200%、樱桃弹150%、强化E巨型樱桃200%，普通弹24.5
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(ang);
@@ -428,16 +466,6 @@ export class Renderer {
     ctx.restore();
   }
 
-  drawMatchBanner(ctx, state) {
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.font = '900 96px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillStyle = '#fff';
-    ctx.shadowColor = '#d3273b';
-    ctx.shadowBlur = 44;
-    ctx.fillText('K.O.', this.camX + VIEW_W / 2, this.camY + 400);
-    ctx.restore();
-  }
 }
 
 function roundRect(ctx, x, y, w, h, r) {

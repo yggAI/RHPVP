@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0c0e12" />
 <meta name="description" content="究极植物PVP：2D平台对战射击，支持练习、斗蛐蛐观战与实时联机1v1。" />
 <title>究极植物 PVP · 2D 平台对战</title>
-<link rel="stylesheet" href="/styles.css?v=20261210q" />
+<link rel="stylesheet" href="/styles.css?v=20261212c" />
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
 <link rel="apple-touch-icon" href="/icons/icon-180.png" />
@@ -104,6 +104,7 @@
     <div id="touch-ui">
       <div id="joy-move"><div class="joy-knob" id="knob-move"></div></div>
       <div id="joy-atk"><div class="joy-knob" id="knob-atk"></div></div>
+      <button id="tb-dodge" class="pad-btn">闪</button>
       <button id="tb-e" class="pad-btn">E</button>
       <button id="tb-q" class="pad-btn">Q</button>
     </div>
@@ -113,6 +114,7 @@
         <div class="fighter left">
           <div class="name" id="name-p1">YOU</div>
           <div class="hpbar"><i id="hp-p1"></i></div>
+          <div class="stambar"><i id="stam-p1"></i></div>
         </div>
         <div class="round-info">
           <div id="round-label">ROUND 1</div>
@@ -121,6 +123,7 @@
         <div class="fighter right">
           <div class="name" id="name-p2">RIVAL</div>
           <div class="hpbar"><i id="hp-p2"></i></div>
+          <div class="stambar"><i id="stam-p2"></i></div>
         </div>
       </div>
       <div class="hud-bottom">
@@ -146,6 +149,6 @@
     <div id="toast"></div>
     </div>
   </div>
-  <script type="module" src="/src/main.js?v=20261210q"></script>
+  <script type="module" src="/src/main.js?v=20261212c"></script>
 </body>
 </html>

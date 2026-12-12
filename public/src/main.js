@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261210q';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261210q';
-import { Renderer } from './render.js?v=20261210q';
-import { Net } from './net.js?v=20261210q';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261210q';
+import { CharacterSprite } from './sprite.js?v=20261212c';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261212c';
+import { Renderer } from './render.js?v=20261212c';
+import { Net } from './net.js?v=20261212c';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261212c';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -47,27 +47,71 @@ const input = {
   keys: new Set(),
   clickEdge: false,
   mouse: null,
+  leftPressT: 0,      // 左移键（A/←）最近按下时刻
+  rightPressT: 0,     // 右移键（D/→）最近按下时刻
+  moveWinner: null,   // 左右同按时的生效方向：'left'|'right'（后按者优先；同时按随机裁定）
   init() {
     window.addEventListener('keydown', (e) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
+      // PC移动意图仲裁：AD/←→同时按住时，后按的按键生效并中断先按的按键；
+      // 两键几乎同时按下（间隔≤40ms）视为同时按→随机取一生效、中断另一个
+      if (!e.repeat) {
+        const now = performance.now();
+        const L = e.code === 'KeyA' || e.code === 'ArrowLeft';
+        const R = e.code === 'KeyD' || e.code === 'ArrowRight';
+        const otherLeft = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
+        const otherRight = this.keys.has('KeyD') || this.keys.has('ArrowRight');
+        if (L) {
+          this.leftPressT = now;
+          if (otherRight) this.moveWinner = (now - this.rightPressT <= 40) ? (Math.random() < 0.5 ? 'left' : 'right') : 'left';
+        } else if (R) {
+          this.rightPressT = now;
+          if (otherLeft) this.moveWinner = (now - this.leftPressT <= 40) ? (Math.random() < 0.5 ? 'left' : 'right') : 'right';
+        }
+      }
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+      // 生效键松开：解除仲裁（另一键若仍按住则恢复生效）
+      const L = e.code === 'KeyA' || e.code === 'ArrowLeft';
+      const R = e.code === 'KeyD' || e.code === 'ArrowRight';
+      if ((L && this.moveWinner === 'left') || (R && this.moveWinner === 'right')) this.moveWinner = null;
+    });
+    // Shift（左/右）触发闪避：e.repeat 过滤系统自动重复，保持一次按键一次闪避（与右键一致）；
+    // 组合键（Ctrl/Alt/Meta+Shift，如开发者工具快捷键）不触发
+    window.addEventListener('keydown', (e) => {
+      if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && (e.code === 'ShiftLeft' || e.code === 'ShiftRight')) this.dodgeEdge = true;
+    });
+    window.addEventListener('blur', () => { this.keys.clear(); this.moveWinner = null; });
     window.addEventListener('mousemove', (e) => { this.mouse = { x: e.clientX, y: e.clientY }; });
-    window.addEventListener('mousedown', () => { this.keys.add('Mouse0'); this.clickEdge = true; });
-    window.addEventListener('mouseup', () => this.keys.delete('Mouse0'));
+    // 左键=射击；右键=闪避（contextmenu 已全局拦截，右键不弹菜单）
+    window.addEventListener('mousedown', (e) => {
+      if (e.button === 0) { this.keys.add('Mouse0'); this.clickEdge = true; }
+      else if (e.button === 2) this.dodgeEdge = true;
+    });
+    window.addEventListener('mouseup', (e) => { if (e.button === 0) this.keys.delete('Mouse0'); });
+    this.dodgeEdge = false;
   },
   get() {
     const k = this.keys;
+    let left = k.has('KeyA') || k.has('ArrowLeft');
+    let right = k.has('KeyD') || k.has('ArrowRight');
+    if (left && right) {
+      // 左右同按：按裁定结果只保留一个方向（后按者优先；同时按已随机裁定；状态丢失兜底随机）
+      if (!this.moveWinner) this.moveWinner = Math.random() < 0.5 ? 'left' : 'right';
+      if (this.moveWinner === 'left') right = false; else left = false;
+    } else this.moveWinner = null;
     const out = {
-      left: k.has('KeyA') || k.has('ArrowLeft'),
-      right: k.has('KeyD') || k.has('ArrowRight'),
+      left,
+      right,
       jump: k.has('KeyW') || k.has('ArrowUp') || k.has('Space'),
       shoot: k.has('KeyJ') || k.has('KeyK') || k.has('Mouse0') || this.clickEdge,
       ability: k.has('KeyE'),
       q: k.has('KeyQ'),
+      dodge: this.dodgeEdge,
       down: k.has('KeyS') || k.has('ArrowDown'),
+      mobile: controls.mode === 'mobile', // 闪避方向判定用：移动端无移动趋势时向右
     };
     const t = state.touch;
     if (t) {
@@ -78,6 +122,7 @@ const input = {
       out.shoot = out.shoot || t.shoot;
       out.ability = out.ability || t.ability;
       out.q = out.q || t.q;
+      out.dodge = out.dodge || t.dodge;
     }
     const r = state.renderer;
     if (controls.mode === 'mobile') {
@@ -93,6 +138,7 @@ const input = {
       out.my = (this.mouse.y * r.dpr - r.offY) / r.scale + r.camY;
     }
     this.clickEdge = false;
+    this.dodgeEdge = false;
     return out;
   },
 };
@@ -118,7 +164,7 @@ const state = {
   acc: 0,
   last: 0,
   raf: 0,
-  remoteInput: { left: false, right: false, jump: false, shoot: false },
+  remoteInput: { left: false, right: false, jump: false, shoot: false, dodge: false },
   snaps: [],
   lastSend: 0,
   finished: false,
@@ -135,7 +181,8 @@ function viewFromMatch(m) {
       og: p.onGround, inv: p.hurtTimer > 0 ? 1 : 0, k: p.kick, d: p.dead, st: p.animState,
       e: Math.round(p.abilityCd * 10) / 10, lk: p.lockT || 0, la: p.lockAnim || 0,
       qk: p.qLockT || 0, qa: p.qLockAnim || 0,
-      qc: Math.round(p.qCharges || 0),
+      qc: Math.round(p.qCharges || 0), qd: Math.round((p.qCd || 0) * 10) / 10,
+      ds: Math.round((p.doomState || 0) * 10) / 10,
     })),
     bullets: m.bullets.map((b) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt]),
   };
@@ -150,7 +197,8 @@ function viewFromSnap(s) {
     players: s.p.map((p) => ({
       x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, f: p.f,
       og: p.og === 1, inv: p.inv === 1, k: p.k, d: p.d === 1, st: p.st,
-      e: p.e || 0, lk: p.lk || 0, la: p.la || 0, qk: p.qk || 0, qa: p.qa || 0, qc: p.qc || 0,
+      e: p.e || 0, lk: p.lk || 0, la: p.la || 0, qk: p.qk || 0, qa: p.qa || 0, qc: p.qc || 0, qd: p.qd || 0,
+      ds: p.ds || 0,
     })),
     bullets: s.b || [],
   };
@@ -168,7 +216,8 @@ function lerpView(a, b, t) {
       y: pa.y + (pb.y - pa.y) * t,
       vx: pb.vx, vy: pb.vy, hp: pb.hp, f: pb.f,
       og: pb.og, inv: pb.inv, k: pb.k, d: pb.d, st: pb.st,
-      e: pb.e || 0, lk: pb.lk || 0, la: pb.la || 0, qk: pb.qk || 0, qa: pb.qa || 0, qc: pb.qc || 0,
+      e: pb.e || 0, lk: pb.lk || 0, la: pb.la || 0, qk: pb.qk || 0, qa: pb.qa || 0, qc: pb.qc || 0, qd: pb.qd || 0,
+      ds: pb.ds || 0,
     });
   }
   return out;
@@ -232,9 +281,17 @@ function update(dt, now) {
       const me = myView && myView.players[bi];
       if (w && w.ult && me) {
         qB.style.display = '';
-        const ready = me.qc >= w.ult.minCharges;
-        qB.textContent = ready ? 'Q 就绪 ' + me.qc : 'Q 充能 ' + me.qc + '/' + w.ult.minCharges;
-        qB.style.color = ready ? '#ff8a9a' : '#5a6678';
+        if (w.ult.kind === 'nova' || w.ult.kind === 'selfblast') {
+          // 冷却制Q（樱桃新星15秒 / 毁灭菇自爆15秒）：显示剩余秒数
+          const cd = Math.max(0, me.qd || 0);
+          const ready = cd <= 0.05;
+          qB.textContent = ready ? 'Q 就绪' : 'Q 冷却 ' + cd.toFixed(1) + 's';
+          qB.style.color = ready ? '#ff8a9a' : '#5a6678';
+        } else {
+          const ready = me.qc >= w.ult.minCharges;
+          qB.textContent = ready ? 'Q 就绪 ' + me.qc : 'Q 充能 ' + me.qc + '/' + w.ult.minCharges;
+          qB.style.color = ready ? '#ff8a9a' : '#5a6678';
+        }
       } else qB.style.display = 'none';
     }
   }
@@ -248,6 +305,7 @@ function update(dt, now) {
     let steps = 0;
     while (state.acc >= DT && steps < 15) {
       stepMatch(m, [input.get(), state.remoteInput]);
+      if (m.fx.length) state.renderer.addFx(m.fx.map((f) => [f.t, f.x, f.y, f.dir || 0]));
       state.acc -= DT;
       steps++;
       if (m.tick % 3 === 0) state.net.send(snapshot(m));
@@ -259,6 +317,7 @@ function update(dt, now) {
     let steps = 0;
     while (state.acc >= DT && steps < 15) {
       stepMatch(m, [input.get(), aiInput(m, m.players[1])]);
+      if (m.fx.length) state.renderer.addFx(m.fx.map((f) => [f.t, f.x, f.y, f.dir || 0]));
       state.acc -= DT;
       steps++;
       handlePhaseChange();
@@ -279,6 +338,7 @@ function update(dt, now) {
     let steps = 0;
     while (state.acc >= DT && steps < 15) {
       stepMatch(m, [aiInput(m, m.players[0]), aiInput(m, m.players[1])]);
+      if (m.fx.length) state.renderer.addFx(m.fx.map((f) => [f.t, f.x, f.y, f.dir || 0]));
       state.acc -= DT;
       steps++;
       handlePhaseChange();
@@ -325,6 +385,8 @@ function updateHud() {
   const pct = (hp) => Math.max(0, Math.min(100, (hp / MAX_HP) * 100)) + '%';
   $('hp-p1').style.width = pct(m.players[0].hp);
   $('hp-p2').style.width = pct(m.players[1].hp);
+  $('stam-p1').style.width = Math.max(0, Math.min(100, m.players[0].stam)) + '%'; // 体力条（黄橘色，上限100）
+  $('stam-p2').style.width = Math.max(0, Math.min(100, m.players[1].stam)) + '%';
   $('round-score').textContent = `${m.scores[0]} : ${m.scores[1]}`;
   $('round-label').textContent = `ROUND ${m.round}`;
 }
@@ -333,6 +395,8 @@ function updateHudFromSnap(s) {
   const pct = (hp) => Math.max(0, Math.min(100, (hp / MAX_HP) * 100)) + '%';
   $('hp-p1').style.width = pct(s.p[0].hp);
   $('hp-p2').style.width = pct(s.p[1].hp);
+  $('stam-p1').style.width = Math.max(0, Math.min(100, s.p[0].sm ?? 100)) + '%'; // 客端体力随快照
+  $('stam-p2').style.width = Math.max(0, Math.min(100, s.p[1].sm ?? 100)) + '%';
   $('round-score').textContent = `${s.scores[0]} : ${s.scores[1]}`;
   $('round-label').textContent = `ROUND ${s.round}`;
 }
@@ -417,6 +481,7 @@ function setupTouch() {
   };
   bindBtn('tb-e', 'ability');
   bindBtn('tb-q', 'q');
+  bindBtn('tb-dodge', 'dodge'); // 移动端闪避按钮（EQ技能按钮左上方）
 }
 
 function showResult(won) {
@@ -679,7 +744,9 @@ async function createRoom() {
           left: !!msg.left, right: !!msg.right, jump: !!msg.jump, shoot: !!msg.shoot,
           ability: !!msg.ability,
           q: !!msg.q,
+          dodge: !!msg.dodge,
           mx: Number(msg.mx), my: Number(msg.my),
+          mobile: !!msg.mobile, // 闪避方向判定用
         };
       }
       else if (msg.t === 'rematch') { resetForRematch(); net.send(startMessage(net)); }
@@ -766,6 +833,8 @@ function cleanupToMenu() {
   state.snaps = [];
   state.sprites.forEach((s) => { s.roll = 0; s.flash = 0; });
   state.renderer.clearIdle(); // 清掉画布上的对局残影
+  const cc = $('cam-ctrl'); // 斗蛐蛐视角选择随对局结束一并隐藏，不残留到主菜单
+  if (cc) cc.style.display = 'none';
   show('menu');
 }
 
@@ -777,13 +846,16 @@ async function boot() {
   state.renderer.setBulletImage(await loadImage('/assets/ref/doombullet.png'), 1);
   state.renderer.setBulletImage(await loadImage('/assets/ref/doombullet_big.png'), 2);
   state.renderer.setBulletImage(await loadImage('/assets/ref/cherrybullet.png'), 3);
+  state.renderer.setBulletImage(await loadImage('/assets/ref/cherrybullet.png'), 5); // 强化E巨型樱桃（200%绘制）
   state.renderer.setBulletImage(await loadImage('/assets/ref/peabullet.png'), 4); // 狙击豌豆弹
+  state.renderer.setDoomBlastImage(await loadImage('/assets/fx/doom_blast.png')); // [毁灭菇爆炸]特效图（紫云高350px）
   state.renderer.lockImg = await loadImage('/assets/ref/crosshair.png'); // 狙击锁定准心
   state.renderer.heartImg = await loadImage('/assets/ref/accurate_heart.png'); // Q大招准心
   applyRoster(selection.char, selection.skin, selection.char === 0 ? 1 : 0, 0);
   renderCharPicker();
 
   window.__game = state;
+  window.__input = input; // 调试/测试句柄
   window.addEventListener('pagehide', () => { state.net?.leave(); });
   // 禁用右键检查：屏蔽右键菜单与开发者工具快捷键（F12 / Ctrl+Shift+I/J/C / Ctrl+U）
   window.addEventListener('contextmenu', (e) => e.preventDefault());

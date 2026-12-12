@@ -83,7 +83,8 @@ canvas#game { touch-action: none; }
 /* 斗蛐蛐观战：仅显示移动摇杆（自由镜头移动用），隐藏普攻摇杆与技能按钮 */
 #touch-ui.cricket #joy-atk,
 #touch-ui.cricket #tb-e,
-#touch-ui.cricket #tb-q { display: none; }
+#touch-ui.cricket #tb-q,
+#touch-ui.cricket #tb-dodge { display: none; }
 
 .pad-btn {
   position: absolute;
@@ -104,6 +105,8 @@ canvas#game { touch-action: none; }
 
 #tb-e { right: 240px; bottom: 90px; width: 72px; aspect-ratio: 1; }
 #tb-q { right: 64px; bottom: 224px; width: 72px; aspect-ratio: 1; }
+/* 闪避按钮：EQ技能按钮左上方（体力消耗40点） */
+#tb-dodge { right: 256px; bottom: 252px; width: 64px; aspect-ratio: 1; font-size: 16px; border-color: rgba(255, 210, 122, .45); }
 
 .panel {
   max-width: 560px;
@@ -371,6 +374,25 @@ canvas#game {
   transition: width .12s ease;
 }
 .fighter.right .hpbar i { margin-left: auto; background: linear-gradient(270deg, #ff5566, #d3273b); }
+
+/* 体力条：血量条下方，黄橘色，上限100（右键闪避消耗40点，0.1秒回1点） */
+.stambar {
+  height: 7px;
+  margin-top: 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, .55);
+  border: 1px solid rgba(255, 210, 122, .22);
+  overflow: hidden;
+}
+.stambar i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #ffd27a, #ff9a3c);
+  transition: width .18s ease;
+}
+.fighter.right .stambar i { margin-left: auto; background: linear-gradient(270deg, #ffd27a, #ff9a3c); }
+.stambar.flash i { filter: brightness(1.6); }
 
 .round-info { text-align: center; padding-top: 2px; }
 #round-label { font-size: 11px; letter-spacing: 4px; color: #aeb7c6; }
