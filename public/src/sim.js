@@ -484,7 +484,7 @@ function stepPlayer(m, p, inp) {
         p.abilityQueue = Math.max(1, (ab.columns || 4) - 1);
         p.abilityTick = ivTicks;
         fireAbilityColumn(m, p, ab); // 第1列立即
-        // 强化E（Q新星赋予）：额外沿上下±10~60°各射2发巨型樱桃弹（1200伤害/200%），消耗一次
+        // 强化E（Q新星赋予）：额外在上下10~60°各射出1发子弹（共12发，1200伤害/200%），消耗一次
         if (p.eEmpowered && w.ult && w.ult.kind === 'nova') {
           p.eEmpowered = false;
           fireEmpoweredVolleys(m, p, w.ult);
@@ -511,7 +511,7 @@ function stepPlayer(m, p, inp) {
         p.kick = 1;
       }
     } else if (ult && ult.kind === 'nova') {
-      // 樱桃新星：360°均匀散射20发樱桃弹（900伤害/150%）；随后立即刷新E冷却，下一次E为强化E
+      // 樱桃新星：360°均匀散射10发樱桃子弹（900伤害/150%）；随后立即刷新E冷却，下一次E为强化E（上下各角度1发共12发，1200/200%）
       if (p.qBuf > 0 && p.qCd <= 0) {
         p.qBuf = 0;
         p.qCd = ult.cooldown || 17;
