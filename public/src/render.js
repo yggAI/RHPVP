@@ -1,5 +1,5 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
-import { ARENA, PLATFORMS } from './sim.js?v=20261213l';
+import { ARENA, PLATFORMS } from './sim.js?v=20261213n';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
 const VIEW_W = 1600;
@@ -20,6 +20,7 @@ export class Renderer {
     this.doomBlastImg = null; // [毁灭菇爆炸]特效图（紫云高350px）
     this.bigFx = [];       // 大型持续特效（毁灭菇爆炸：爆炸云+淡紫覆盖圈）
     this.lockSpin = 0;     // 准心持续旋转角
+    this.spruceSpin = 0;   // 杉叶子弹自转角（转速为狙击准心的5倍：13 rad/s）
     this.shake = 0;
     this.camX = 0;      // 相机左上角（世界坐标）
     this.camY = 0;
@@ -83,6 +84,7 @@ export class Renderer {
       else if (type === 'ko') { this.burst(x, y, dir, 26, ['#ff5566', '#ffd27a', '#7a1f2b'], 520, 0.8); this.shake = 12; }
       else if (type === 'lockhit') { this.burst(x, y, 0, 18, ['#ff5566', '#ffd27a', '#ffffff'], 420, 0.5); this.shake = 10; }
       else if (type === 'lockbig') { this.burst(x, y, 0, 30, ['#ff2233', '#ffd27a', '#ffffff', '#ff5566'], 560, 0.7); this.shake = 14; }
+      else if (type === 'heal') this.burst(x, y, 0, 16, ['#7ef29a', '#b8ffd0', '#5ad0a0', '#e8fff2'], 240, 0.55, true); // 寒霜回涌：冰绿粒子上升
       else if (type === 'doomblast') { // [毁灭菇爆炸]：爆炸云图（紫云高350px）+ 半透明淡紫覆盖圈（半径400）
         this.bigFx.push({ x, y, life: 0.95, max: 0.95 });
         this.burst(x, y - 120, 0, 26, ['#b48ae0', '#8a5cc8', '#e6d4ff', '#6a3fa0'], 480, 0.7);
@@ -109,6 +111,8 @@ export class Renderer {
 
   update(dt) {
     this.shake = Math.max(0, this.shake - dt * 30);
+    this.lockSpin += dt * 2.6;       // 准心旋转（追踪子弹转速为它的5倍）
+    this.spruceSpin += dt * 13;      // 杉叶子弹自转：13 rad/s = 狙击准心(2.6)的5倍
     for (let i = this.bigFx.length - 1; i >= 0; i--) {
       this.bigFx[i].life -= dt;
       if (this.bigFx[i].life <= 0) this.bigFx.splice(i, 1);
@@ -191,10 +195,36 @@ export class Renderer {
       if (p.inv > 0 && !spr._flashed) { spr.hit(); spr._flashed = true; }
       if (p.inv <= 0) spr._flashed = false;
       spr.draw(ctx, p.x, p.y, p.f || 1);
+      // 冻结值视觉（究极杉叶）：完全冰冻=冰蓝覆盖+冰晶；仅减速=环形冰霜指示
+      if ((p.fzn || 0) > 0) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(130,195,255,0.38)';
+        roundRect(ctx, p.x - 26, p.y - 66, 52, 68, 10);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(224,242,255,0.92)';
+        ctx.lineWidth = 2;
+        roundRect(ctx, p.x - 26, p.y - 66, 52, 68, 10);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(240,250,255,0.85)';
+        ctx.lineWidth = 1.6;
+        for (let k = -1; k <= 1; k++) { // 冰晶斜线
+          ctx.beginPath();
+          ctx.moveTo(p.x + k * 14 - 5, p.y - 58);
+          ctx.lineTo(p.x + k * 14 + 5, p.y - 14);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if ((p.fz || 0) > 0) {
+        ctx.strokeStyle = 'rgba(130,195,255,0.6)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y - 34.75, 43, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     // 狙击锁定准心：画在目标植物身上，持续旋转；追踪1秒后放大再缩小消失
-    this.lockSpin += dt * 2.6;
+    // （lockSpin/spruceSpin 自增统一在 update() 中，主循环每帧调用）
     for (let i = 0; i < 2; i++) {
       const c = state.players[i];
       if (!c) continue;
@@ -362,11 +392,16 @@ export class Renderer {
     const img = this.bulletImages[bt];
     if (img) {
       // 大毁灭子弹200%（普攻大毁灭弹）；E毁灭菇弹经 sz 覆盖为普通子弹300%；樱桃弹150%、强化E巨型樱桃200%，普通弹24.5
-      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : 24.5);
+      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : bt === 6 ? 36.75 : 24.5);
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(ang);
-      if (Math.cos(ang) < 0) ctx.scale(1, -1); // 向左飞时保持贴图正立
+      if (bt === 6) {
+        // 究极杉叶子弹：持续自转（13 rad/s，狙击准心的5倍），不随弹道方向翻转
+        ctx.rotate(this.spruceSpin);
+      } else {
+        ctx.rotate(ang);
+        if (Math.cos(ang) < 0) ctx.scale(1, -1); // 向左飞时保持贴图正立
+      }
       ctx.drawImage(img, -size / 2, -size / 2, size, size);
       ctx.restore();
       return;

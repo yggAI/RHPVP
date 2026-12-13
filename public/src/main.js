@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213l';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213l';
-import { Renderer } from './render.js?v=20261213l';
-import { Net } from './net.js?v=20261213l';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213l';
+import { CharacterSprite } from './sprite.js?v=20261213n';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213n';
+import { Renderer } from './render.js?v=20261213n';
+import { Net } from './net.js?v=20261213n';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213n';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -183,6 +183,7 @@ function viewFromMatch(m) {
       qk: p.qLockT || 0, qa: p.qLockAnim || 0,
       qc: Math.round(p.qCharges || 0), qd: Math.round((p.qCd || 0) * 10) / 10,
       ds: Math.round((p.doomState || 0) * 10) / 10,
+      fz: Math.round(p.fz || 0), fzn: Math.round((p.fzT || 0) * 10) / 10, en: Math.round(p.energy || 0),
     })),
     bullets: m.bullets.map((b) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt, Math.round(b.sz || 0)]),
   };
@@ -199,6 +200,7 @@ function viewFromSnap(s) {
       og: p.og === 1, inv: p.inv === 1, k: p.k, d: p.d === 1, st: p.st,
       e: p.e || 0, lk: p.lk || 0, la: p.la || 0, qk: p.qk || 0, qa: p.qa || 0, qc: p.qc || 0, qd: p.qd || 0,
       ds: p.ds || 0,
+      fz: p.fz || 0, fzn: p.fzn || 0, en: p.en || 0,
     })),
     bullets: s.b || [],
   };
@@ -218,6 +220,7 @@ function lerpView(a, b, t) {
       og: pb.og, inv: pb.inv, k: pb.k, d: pb.d, st: pb.st,
       e: pb.e || 0, lk: pb.lk || 0, la: pb.la || 0, qk: pb.qk || 0, qa: pb.qa || 0, qc: pb.qc || 0, qd: pb.qd || 0,
       ds: pb.ds || 0,
+      fz: pb.fz || 0, fzn: pb.fzn || 0, en: pb.en || 0,
     });
   }
   return out;
@@ -269,7 +272,10 @@ function update(dt, now) {
     const my = view && view.players[bi];
     if (ab && ab.ability && my) {
       eB.style.display = '';
-      eB.textContent = my.e > 0 ? 'E ' + my.e.toFixed(1) + 's' : 'E 就绪';
+      // 寒霜回涌（究极杉叶）：徽标附带能量读数
+      const en = Math.round(my.en || 0);
+      const base = my.e > 0 ? 'E ' + my.e.toFixed(1) + 's' : 'E 就绪';
+      eB.textContent = ab.ability.kind === 'heal' ? base + ' · 能量' + en : base;
       eB.style.color = my.e > 0 ? '#5a6678' : '#ffd27a';
     } else eB.style.display = 'none';
 
@@ -281,8 +287,8 @@ function update(dt, now) {
       const me = myView && myView.players[bi];
       if (w && w.ult && me) {
         qB.style.display = '';
-        if (w.ult.kind === 'nova' || w.ult.kind === 'selfblast') {
-          // 冷却制Q（樱桃新星15秒 / 毁灭菇自爆15秒）：显示剩余秒数
+        if (w.ult.kind === 'nova' || w.ult.kind === 'selfblast' || w.ult.kind === 'spruceQ') {
+          // 冷却制Q（樱桃新星15秒 / 毁灭菇自爆15秒 / 永冻霜叶20秒）：显示剩余秒数
           const cd = Math.max(0, me.qd || 0);
           const ready = cd <= 0.05;
           qB.textContent = ready ? 'Q 就绪' : 'Q 冷却 ' + cd.toFixed(1) + 's';
@@ -605,7 +611,7 @@ function renderCodex() {
       <h3>${i + 1}. ${c.name}</h3>
       <div class="codex-sub">${c.subtitle} · HP <span class="codex-hp">${MAX_HP}</span></div>
       <p><b>普攻</b>${attack}</p>
-      <p><b>E 技能</b>${ability}</p>${ult}${dps}`;
+      <p><b>E 技能</b>${ability}</p>${ult}`;
     list.appendChild(item);
   });
 }
@@ -883,6 +889,7 @@ async function boot() {
   state.renderer.setBulletImage(await loadImage('/assets/ref/cherrybullet.png'), 3);
   state.renderer.setBulletImage(await loadImage('/assets/ref/cherrybullet.png'), 5); // 强化E巨型樱桃（200%绘制）
   state.renderer.setBulletImage(await loadImage('/assets/ref/peabullet.png'), 4); // 狙击豌豆弹
+  state.renderer.setBulletImage(await loadImage('/assets/ref/sprucebullet.png'), 6); // 究极杉叶子弹（自转）
   state.renderer.setDoomBlastImage(await loadImage('/assets/fx/doom_blast.png')); // [毁灭菇爆炸]特效图（紫云高350px）
   state.renderer.lockImg = await loadImage('/assets/ref/crosshair.png'); // 狙击锁定准心
   state.renderer.heartImg = await loadImage('/assets/ref/accurate_heart.png'); // Q大招准心

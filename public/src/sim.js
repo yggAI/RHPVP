@@ -22,7 +22,11 @@ const PW = 24;      // half width (hitbox is slightly narrower than the 70px rin
 const PH = 63;      // height (matches the ring diameter)
 const BULLET_SPEED = 980;
 const RING_R = 34.75; // 植物光环半径（与 sprite.js: TARGET_MAX/2 + RING_PAD 一致）
-export const BULLET_TYPES = ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig'];
+export const BULLET_TYPES = ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce'];
+const SPRUCE_TICK_CR = 18;      // 杉叶子弹接触判定半径（贴图36.75的一半）
+const SPRUCE_TRACK_R = 75;      // 追踪子弹索敌半径：自身半径75像素内有敌人则追踪
+const FREEZE_SLOW = 500;        // 冻结值阈值：>500 触发完全冰冻
+const FREEZE_DUR = 3;           // 完全冰冻持续3秒
 const DEFAULT_WEAPONS = [
   { type: 'auto', dmg: 8, cooldown: 0.16, bullet: 'orb' },
   { type: 'auto', dmg: 8, cooldown: 0.16, bullet: 'orb' },
@@ -132,6 +136,9 @@ function makePlayer(i) {
     doomState: 0,   // 毁灭菇特殊状态剩余时间（>0：无法普攻、E冷却降为1.5秒）
     atkN: 0,        // 普攻计数：每4次普攻的第4次末发为大毁灭弹
     burstBig: false,
+    fz: 0,          // 冻结值：>0移速75%，>500触发完全冰冻后清空
+    fzT: 0,         // 完全冰冻剩余时间（>0：移速0、禁跳，可闪避）
+    energy: 0,      // 能量：杉叶子弹接触敌人积攒，E消耗全部恢复等量血量
     aimVec: null,
     invuln: 0,
     hurtTimer: 0,
@@ -220,7 +227,7 @@ function fireShot(m, p, w, isFin, inp) {
       vy = (dy / len) * speed;
     }
   }
-  m.bullets.push({
+  const bullet = {
     x: sx, y: sy,
     vx, vy,
     owner: p.i,
@@ -229,7 +236,17 @@ function fireShot(m, p, w, isFin, inp) {
     bt: fin ? fin.bt : w.bt,
     r: fin ? (fin.r || 0) : 0,
     life: fin ? 1.25 : (w.life || 1.25), // 狙击豌豆等远程武器可自定义弹道存活时间
-  });
+  };
+  // 究极杉叶追踪子弹：接触不消失，接触时每0.1秒结算一次（伤害+冻结值+能量），75像素内索敌
+  if (w.tick) {
+    bullet.tick = w.tick;
+    bullet.track = !!w.track;
+    bullet.freezeAdd = w.freezeAdd != null ? w.freezeAdd : 5;
+    bullet.energyAdd = w.energyAdd != null ? w.energyAdd : 5;
+    bullet.cr = SPRUCE_TICK_CR;
+    bullet.tickT = 0;
+  }
+  m.bullets.push(bullet);
   m.fx.push({ t: 'muzzle', x: sx, y: sy, dir: Math.sign(vx) || p.facing });
 }
 
@@ -288,6 +305,12 @@ function stepPlayer(m, p, inp) {
 
   p.hurtTimer = Math.max(0, p.hurtTimer - DT);
   p.doomState = Math.max(0, (p.doomState || 0) - DT); // 毁灭菇特殊状态计时
+  // 冻结值（究极杉叶）：fzT>0 完全冰冻倒计时，结束后清空冻结值
+  if (p.fzT > 0) {
+    p.fzT -= DT;
+    if (p.fzT <= 0) { p.fzT = 0; p.fz = 0; } // 持续3秒随后清空冻结值
+  }
+  const frozen = p.fzT > 0; // 完全冰冻：移速0、不能跳跃（可以闪避）
   p.shootCd = Math.max(0, p.shootCd - DT);
   // E冷却仅在战斗阶段计时：开局startCd（狙击10秒）在倒计时期间保持不动，战斗开始后才开始倒数
   if (m.phase === 'fight') p.abilityCd = Math.max(0, p.abilityCd - DT);
@@ -297,7 +320,8 @@ function stepPlayer(m, p, inp) {
 
   // 长按连跳：按住跳跃（W/空格/移动端摇杆上推）落地即再跳；落地面板时按住视为持续新按
   // （否则W与空格同按时无边沿、落地后按住不再起跳的严重UX问题）
-  const jumpPressed = inp.jump && (!p.prev.jump || p.onGround);
+  // 完全冰冻（fzT>0）时不能跳跃（可以闪避）
+  const jumpPressed = inp.jump && (!p.prev.jump || p.onGround) && !frozen;
   if (jumpPressed) p.jumpBuf = JUMP_BUFFER;
   else p.jumpBuf = Math.max(0, p.jumpBuf - DT);
 
@@ -335,10 +359,12 @@ function stepPlayer(m, p, inp) {
     m.fx.push({ t: 'dash', x: p.x, y: p.y, dir });
   }
 
-  const dir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+  // 移动：冻结值>0移速75%；完全冰冻（fzT>0）移速为0（闪避不受影响）
+  const spd = frozen ? 0 : (p.fz > 0 ? MOVE_SPEED * 0.75 : MOVE_SPEED);
+  const dir = frozen ? 0 : (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
   if (dir !== 0) {
     p.vx += dir * ACCEL * DT;
-    p.vx = clamp(p.vx, -MOVE_SPEED, MOVE_SPEED);
+    p.vx = clamp(p.vx, -spd, spd);
     p.facing = dir;
   } else {
     const f = FRICTION * DT;
@@ -448,6 +474,18 @@ function stepPlayer(m, p, inp) {
           }
         }
       }
+    } else if (ab && ab.kind === 'heal') {
+      // E寒霜回涌（究极杉叶）：5秒冷却，消耗全部能量，恢复等量血量
+      if (p.abilityBuf > 0 && p.abilityCd <= 0) {
+        p.abilityBuf = 0;
+        p.abilityCd = ab.cooldown || 5;
+        const amt = Math.floor(p.energy || 0);
+        if (amt > 0) {
+          p.energy = 0;
+          p.hp = Math.min(MAX_HP, p.hp + amt);
+          m.fx.push({ t: 'heal', x: p.x, y: p.y - 34.75, dir: 0 });
+        }
+      }
     } else if (ab && ab.kind === 'blastshell') {
       // E毁灭菇弹：向鼠标方向发射一发大毁灭子弹（本体不造成伤害），命中敌人或弹道消失时于该处触发[毁灭菇爆炸]
       if (p.abilityBuf > 0 && p.abilityCd <= 0) {
@@ -529,6 +567,29 @@ function stepPlayer(m, p, inp) {
         p.abilityCd = 0;      // 立即刷新E冷却
         p.eEmpowered = true;  // 下一次E为强化E
       }
+    } else if (ult && ult.kind === 'spruceQ') {
+      // Q永冻霜叶（究极杉叶）：冷却20秒，发射一发存在15秒全程追踪的杉叶子弹
+      // 接触不消失，接触时每0.1秒60伤害+5冻结值，为自身+5能量
+      if (p.qBuf > 0 && p.qCd <= 0) {
+        p.qBuf = 0;
+        p.qCd = ult.cooldown || 20;
+        const foe = m.players[1 - p.i];
+        const sx = p.x, sy = p.y - RING_R;
+        let vx = p.facing * BULLET_SPEED, vy = 0;
+        if (foe && !foe.dead) {
+          const dx = foe.x - sx, dy = (foe.y - 31.5) - sy;
+          const l = Math.hypot(dx, dy) || 1;
+          vx = (dx / l) * BULLET_SPEED; vy = (dy / l) * BULLET_SPEED; // 出膛直指敌人（全程追踪）
+        }
+        m.bullets.push({
+          x: sx, y: sy, vx, vy,
+          owner: p.i, life: ult.life || 15, dmg: ult.tickDmg || 60, bt: ult.bt,
+          r: 0, tick: ult.tick || 0.1, trackAlways: true, freezeAdd: 5, energyAdd: 5,
+          cr: SPRUCE_TICK_CR, tickT: 0,
+        });
+        m.fx.push({ t: 'muzzle', x: sx, y: sy, dir: 0 });
+        p.kick = 1;
+      }
     } else if (p.qBuf > 0 && ult && p.qCharges >= ult.minCharges && p.qLockT <= 0 && p.qLockAnim <= 0) {
       p.qBuf = 0;
       const foe = m.players[1 - p.i];
@@ -569,6 +630,44 @@ function stepBullets(m) {
     b.life -= DT;
     const br = b.r || 0;
     let dead = b.life <= 0;
+
+    // 究极杉叶追踪子弹：接触不消失，接触时每0.1秒结算一次（伤害+冻结值+能量）；
+    // track：自身半径75像素内有敌人则转向追踪；trackAlways：全程追踪（Q）
+    if (b.tick) {
+      b.tickT = Math.max(0, (b.tickT || 0) - DT);
+      const foe = m.players[1 - b.owner];
+      const sp = Math.hypot(b.vx, b.vy) || BULLET_SPEED;
+      if (foe && !foe.dead) {
+        const cx = foe.x, cy = foe.y - 31.5; // 判定框中心
+        const dc = Math.hypot(b.x - cx, b.y - cy);
+        if (b.trackAlways || dc <= SPRUCE_TRACK_R) {
+          const dx = cx - b.x, dy = cy - b.y, l = Math.hypot(dx, dy) || 1;
+          b.vx = (dx / l) * sp; b.vy = (dy / l) * sp; // 弹速不变，方向指向敌人
+        }
+        const cr = b.cr || SPRUCE_TICK_CR;
+        const nx = Math.max(foe.x - PW, Math.min(b.x, foe.x + PW));
+        const ny = Math.max(foe.y - PH, Math.min(b.y, foe.y));
+        const ddx = b.x - nx, ddy = b.y - ny;
+        if (ddx * ddx + ddy * ddy <= cr * cr && b.tickT <= 0) {
+          b.tickT = b.tick;
+          foe.hp = Math.max(0, foe.hp - b.dmg);
+          foe.hurtTimer = 0.12;
+          foe.fz = (foe.fz || 0) + (b.freezeAdd || 5); // 每0.1秒+5冻结值
+          if (foe.fz > FREEZE_SLOW && foe.fzT <= 0) foe.fzT = FREEZE_DUR; // >500触发3秒完全冰冻
+          const owner = m.players[b.owner];
+          if (owner) owner.energy = (owner.energy || 0) + (b.energyAdd || 5); // 为自身+5能量
+          m.fx.push({ t: 'hit', x: b.x, y: b.y, dir: Math.sign(b.vx) || 0 });
+        }
+      }
+      b.x += b.vx * DT; // 980px/s单步位移16.3px，小于判定框半宽，无需分段
+      b.y += b.vy * DT;
+      dead = dead || b.x < -60 - br || b.x > ARENA.w + 60 + br
+        || b.y < -80 - br || b.y > ARENA.h + 80 + br
+        || b.y >= ARENA.ground; // 打到地面/出界消失（寿命3秒/15秒自然到期）
+      if (dead) m.bullets.splice(i, 1);
+      continue;
+    }
+
     if (!dead) {
       // 高速弹分段推进：每段位移不超过22px（小于判定框半宽24），确保3920px/s也不会穿透
       const n = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy || 0) * DT) / 22));
@@ -667,6 +766,9 @@ export function snapshot(m) {
       qk: Math.round((p.qLockT || 0) * 100) / 100, qa: Math.round((p.qLockAnim || 0) * 100) / 100,
       qc: Math.round(p.qCharges || 0),
       ds: Math.round((p.doomState || 0) * 10) / 10, // 毁灭菇特殊状态剩余时间
+      fz: Math.round(p.fz || 0), // 冻结值（究极杉叶）
+      fzn: Math.round((p.fzT || 0) * 10) / 10, // 完全冰冻剩余秒数
+      en: Math.round(p.energy || 0), // 能量
       d: p.dead ? 1 : 0, st: p.animState,
     })),
     b: m.bullets.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.vx), Math.round(b.vy), b.owner, b.bt, Math.round(b.sz || 0)]),
@@ -785,7 +887,10 @@ export function aiInput(m, me) {
   const kind = ab && ab.ability ? ab.ability.kind : null;
   // 施放前随机反应延迟：普通0.2~0.7s、困难0.1~0.4s、炼狱无
   me.abDelay = Math.max(0, (me.abDelay || 0) - DT);
-  const abReady = ab && ab.ability && (canSee || kind === 'lock') && me.abilityCd <= 0;
+  // E寒霜回涌（究极杉叶）：攒够300能量或血量低于40%且有能量时才施放（避免0能量空放浪费冷却）
+  const healReady = kind === 'heal' && ((me.energy || 0) >= 300 || ((me.energy || 0) > 0 && me.hp < MAX_HP * 0.4));
+  const abReady = ab && ab.ability && (canSee || kind === 'lock' || healReady) && me.abilityCd <= 0
+    && (kind !== 'heal' || healReady);
   if (!abReady) {
     me.abPend = false;
     me.abDelay = 0;
@@ -795,8 +900,8 @@ export function aiInput(m, me) {
   }
   // Q大招：新星冷却好即备射；充能型充能足够即备射；出手前随机延迟：普通0.2~0.7s、困难0.2~0.5s、炼狱无
   me.qDelay = Math.max(0, (me.qDelay || 0) - DT);
-  // Q备射条件：新星冷却好；自爆型敌人进入爆炸半径(400)内；充能型充能足够
-  const qReady = ab && ab.ult && (ab.ult.kind === 'nova' ? (me.qCd || 0) <= 0
+  // Q备射条件：新星冷却好；永冻霜叶冷却好；自爆型敌人进入爆炸半径(400)内；充能型充能足够
+  const qReady = ab && ab.ult && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' ? (me.qCd || 0) <= 0
     : ab.ult.kind === 'selfblast' ? Math.hypot(dx, dy) < 380
     : me.qCharges >= ab.ult.minCharges);
   if (!qReady) {

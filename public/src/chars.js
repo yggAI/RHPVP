@@ -63,6 +63,26 @@ export const CHARACTERS = [
       { id: 'classic', name: '经典', file: '/assets/ref/sniperpea.png' },
     ],
   },
+  {
+    id: 'ultimatespruce',
+    name: '究极杉叶',
+    subtitle: 'ULTIMATE SPRUCE',
+    weapon: {
+      type: 'auto', dmg: 40, cooldown: 1.5, bullet: 'spruce', life: 3, // 普攻1.5秒一发，瞄准鼠标，弹道存在3秒
+      tick: 0.1, track: true, // 追踪子弹：接触不消失，每0.1秒40伤害+5冻结值+5能量；75像素内索敌
+      ai: { prefDist: 320, prefRange: 110 },
+      ability: { kind: 'heal', cooldown: 5, startCd: 5 }, // E：5秒冷却，消耗全部能量恢复等量血量
+      ult: { kind: 'spruceQ', cooldown: 20, startCd: 20, life: 15, tickDmg: 60, tick: 0.1, bullet: 'spruce' }, // Q：20秒冷却，发射存在15秒全程追踪的杉叶子弹
+    },
+    codex: {
+      attack: '霜叶投掷：每 1.5 秒向鼠标方向掷出一枚究极杉叶子弹（伤害判定见下），存在 3 秒，碰到敌人不会消失，接触时每 0.1 秒造成 40 伤害并为其增加 5 点【冻结值】，同时为自身增加 5 点能量。子弹类型为【追踪子弹】：若自身半径 75 像素范围内有敌人则追踪敌人攻击。【冻结值】：大于 0 时移速变为正常移速的 75%；大于 500 时移速变为 0 且不能跳跃（可以闪避），持续 3 秒随后清空冻结值。',
+      ability: '寒霜回涌（E）：冷却 5 秒（开局即进入 5 秒冷却），消耗全部能量，恢复等量血量。能量由杉叶子弹接触敌人时积攒（每 0.1 秒 +5）。',
+      ult: '永冻霜叶（Q）：冷却 20 秒（开局即进入 20 秒冷却），发射一发究极杉叶子弹，存在 15 秒并持续追踪敌人；碰到敌人不会消失，接触时每 0.1 秒造成 60 伤害并为其增加 5 点【冻结值】，同时为自身增加 5 点能量。A 与 Q 的杉叶子弹都会持续旋转（转速为狙击准心的 5 倍）。',
+    },
+    skins: [
+      { id: 'classic', name: '经典', file: '/assets/ref/ultimatespruce.png' },
+    ],
+  },
 ];
 
 export function loadImage(src) {
