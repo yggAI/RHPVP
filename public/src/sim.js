@@ -25,7 +25,7 @@ const RING_R = 34.75; // 植物光环半径（与 sprite.js: TARGET_MAX/2 + RING
 export const BULLET_TYPES = ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor'];
 const SPRUCE_TICK_CR = 18;      // 杉叶子弹接触判定半径（贴图36.75的一半）
 const SPRUCE_TRACK_R = 150;     // 追踪子弹索敌半径：自身半径150像素内有敌人则追踪
-const FREEZE_DUR = 3;           // 完全冰冻持续3秒
+const FREEZE_DUR = 1.5;         // 【冻结】持续1.5秒
 const STAR_CR = 12;             // 星弹接触判定半径（贴图30px的一半）
 const METEOR_FALL_SPEED = 1100; // 流星下坠速度（约0.8秒落地）
 const METEOR_DROP_H = 900;      // 流星从落点正上方900像素处开始下坠
@@ -1058,7 +1058,8 @@ export function aiInput(m, me) {
   const canSee = Math.hypot(dx, dy) < VIEW_R;
   // 攻击：看到玩家才开火（脉冲式按下，兼容点射型武器的触发边沿）；出手前随机反应延迟
   me.shootDelay = Math.max(0, (me.shootDelay || 0) - DT);
-  const shootReady = canSee && me.shootCd <= 0.05;
+  // 冻结期间不备射（否则持续按住的shoot丢失触发边沿，解冻后无法恢复普攻）
+  const shootReady = canSee && me.fzT <= 0 && me.shootCd <= 0.05;
   if (!shootReady) {
     me.shootPend = false;
     me.shootDelay = 0;
@@ -1073,8 +1074,9 @@ export function aiInput(m, me) {
   me.abDelay = Math.max(0, (me.abDelay || 0) - DT);
   // E寒霜回涌（究极杉叶）：攒够300能量或血量低于40%且有能量时才施放（避免0能量空放浪费冷却）
   const healReady = kind === 'heal' && ((me.energy || 0) >= 300 || ((me.energy || 0) > 0 && me.hp < MAX_HP * 0.4));
+  // 冻结期间不备射（同上，避免解冻后E永远施放不出）
   const abReady = ab && ab.ability && (canSee || kind === 'lock' || healReady) && me.abilityCd <= 0
-    && (kind !== 'heal' || healReady);
+    && (kind !== 'heal' || healReady) && me.fzT <= 0;
   if (!abReady) {
     me.abPend = false;
     me.abDelay = 0;
@@ -1085,7 +1087,8 @@ export function aiInput(m, me) {
   // Q大招：新星冷却好即备射；充能型充能足够即备射；出手前随机延迟：普通0.2~0.7s、困难0.2~0.5s、炼狱无
   me.qDelay = Math.max(0, (me.qDelay || 0) - DT);
   // Q备射条件：新星/永冻霜叶/杨桃流星冷却好即备射；自爆型敌人进入爆炸半径(400)内；充能型充能足够
-  const qReady = ab && ab.ult && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' ? (me.qCd || 0) <= 0
+  // 冻结期间不备射（同上，避免解冻后Q永远施放不出）
+  const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' ? (me.qCd || 0) <= 0
     : ab.ult.kind === 'selfblast' ? Math.hypot(dx, dy) < 380
     : me.qCharges >= ab.ult.minCharges);
   if (!qReady) {
