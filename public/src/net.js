@@ -40,7 +40,7 @@ export class Net {
     this.relayTimer = null;
     this.relayArmTimer = null;
     this.dcOpen = false;
-    this.rLast = { input: null, inputKey: '', snap: null, snapKey: '', pingMsg: null };
+    this.rLast = { input: null, inputKey: '', snap: null, snapKey: '', pingMsg: null, fx: null };
   }
 
   async api(path, opts) {
@@ -213,7 +213,7 @@ export class Net {
   stopRelay() {
     clearInterval(this.relayTimer);
     this.relayTimer = null;
-    this.rLast = { input: null, inputKey: '', snap: null, snapKey: '', pingMsg: null };
+    this.rLast = { input: null, inputKey: '', snap: null, snapKey: '', pingMsg: null, fx: null };
   }
 
   flush() {
@@ -229,6 +229,7 @@ export class Net {
       if (k !== r.snapKey) { r.snapKey = k; batch.push(r.snap); }
     }
     if (r.pingMsg) { batch.push(r.pingMsg); r.pingMsg = null; }
+    if (r.fx) { batch.push(r.fx); r.fx = null; }
     if (batch.length === 1) this.sendRelayNow({ t: 'g', d: batch[0] });
     else if (batch.length > 1) this.sendRelayNow({ t: 'g', d: batch });
   }
@@ -287,6 +288,7 @@ export class Net {
       const r = this.rLast;
       if (msg.t === 'input') r.input = msg;
       else if (msg.t === 'snap') r.snap = msg;
+      else if (msg.t === 'fx') r.fx = msg;
       else if (msg.t === 'ping' || msg.t === 'pong') r.pingMsg = msg;
       else this.sendRelayNow({ t: 'g', d: msg }); // 必须包 g 信封，否则对端 handleSignal 会静默丢弃
     }

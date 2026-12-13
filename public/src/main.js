@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213g';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213g';
-import { Renderer } from './render.js?v=20261213g';
-import { Net } from './net.js?v=20261213g';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213g';
+import { CharacterSprite } from './sprite.js?v=20261213h';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213h';
+import { Renderer } from './render.js?v=20261213h';
+import { Net } from './net.js?v=20261213h';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213h';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -305,10 +305,19 @@ function update(dt, now) {
     let steps = 0;
     while (state.acc >= DT && steps < 15) {
       stepMatch(m, [input.get(), state.remoteInput]);
-      if (m.fx.length) state.renderer.addFx(m.fx.map((f) => [f.t, f.x, f.y, f.dir || 0]));
+      if (m.fx.length) {
+        state.renderer.addFx(m.fx.map((f) => [f.t, f.x, f.y, f.dir || 0]));
+        // 本地渲染之外累积特效，随下一次快照发给房客（快照每3帧采样，逐帧累积才不丢特效）
+        for (const f of m.fx) state.fxAccum.push([f.t, Math.round(f.x), Math.round(f.y), f.dir || 0]);
+      }
       state.acc -= DT;
       steps++;
-      if (m.tick % 3 === 0) state.net.send(snapshot(m));
+      if (m.tick % 3 === 0) {
+        state.net.send(snapshot(m));
+        if (state.fxAccum.length) {
+          state.net.send({ t: 'fx', list: state.fxAccum.splice(0, state.fxAccum.length) });
+        }
+      }
       handlePhaseChange();
     }
     state.acc = Math.min(state.acc, DT); // 机器过慢时丢弃积压，避免恢复后快进
@@ -726,6 +735,7 @@ async function createRoom() {
     state.localIndex = 0;
     state.finished = false;
     state.snaps = [];
+    state.fxAccum = []; // 待随快照发给房客的特效批次
 
     $('room-code').textContent = r.code;
     $('room-badge').textContent = 'ROOM ' + r.code;
@@ -805,6 +815,9 @@ async function joinRoom() {
         state.snaps.push({ s: msg, at: performance.now() });
         if (state.snaps.length > 30) state.snaps.shift();
         updateHudFromSnap(msg);
+      } else if (msg.t === 'fx') {
+        // 房客播放房主同步的特效（毁灭菇爆炸/命中/枪口焰等）
+        if (msg.list && msg.list.length) state.renderer.addFx(msg.list);
       } else if (msg.t === 'end') {
         state.finished = true;
         state.match.scores = msg.scores;
@@ -836,6 +849,7 @@ function resetForRematch() {
   state.match = createMatch(Date.now() & 0xffff, state.weapons);
   state.finished = false;
   state.snaps = [];
+  state.fxAccum = [];
   state.acc = 0;
   show('hud');
   startLoop();
