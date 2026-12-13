@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213z';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z';
-import { Renderer } from './render.js?v=20261213z';
-import { Net } from './net.js?v=20261213z';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z';
+import { CharacterSprite } from './sprite.js?v=20261213z2';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z2';
+import { Renderer } from './render.js?v=20261213z2';
+import { Net } from './net.js?v=20261213z2';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z2';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -87,7 +87,10 @@ const input = {
     window.addEventListener('mousemove', (e) => { this.mouse = { x: e.clientX, y: e.clientY }; });
     // 左键=射击；右键=闪避（contextmenu 已全局拦截，右键不弹菜单）
     window.addEventListener('mousedown', (e) => {
-      if (e.button === 0) { this.keys.add('Mouse0'); this.clickEdge = true; }
+      if (e.button === 0) {
+        if (e.target && e.target.closest && e.target.closest('button')) return; // 点击按钮（如返回菜单）不触发普攻
+        this.keys.add('Mouse0'); this.clickEdge = true;
+      }
       else if (e.button === 2) this.dodgeEdge = true;
     });
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.keys.delete('Mouse0'); });

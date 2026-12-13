@@ -529,7 +529,7 @@ canvas#game {
   font-size: 15px;
 }
 
-/* 木桩模式返回按钮（HUD小按钮） */
+/* 木桩模式返回按钮（HUD小按钮）：HUD整体pointer-events:none，按钮单独开启可点 */
 .btn-mini {
   padding: 3px 10px;
   font-size: 12px;
@@ -538,4 +538,6 @@ canvas#game {
   flex-shrink: 0;
   white-space: nowrap;
   letter-spacing: 0;
+  pointer-events: auto;
+  cursor: pointer;
 }

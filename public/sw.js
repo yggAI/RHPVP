@@ -4,7 +4,7 @@
  *  - 静态资源（js/css/图标/manifest）缓存优先（版本化缓存名，新版本部署后自动重建）
  *  - API（/api/）与跨源请求不缓存
  */
-const VERSION = '20261213z';
+const VERSION = '20261213z2';
 const CACHE = `ga-static-${VERSION}`;
 
 const ASSETS = [

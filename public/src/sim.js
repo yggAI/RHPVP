@@ -166,6 +166,7 @@ function makePlayer(i) {
 
 /** 应用开局冷却：E与Q各按配置 startCd 进入冷却（战斗阶段才开始计时） */
 function applyStartCd(m) {
+  if (m.dummyMode) return; // 木桩模式：开局技能无冷却（E/Q立即可用）
   for (let i = 0; i < 2; i++) {
     const w = m.weapons[i];
     const ab = w && w.ability;
@@ -396,7 +397,7 @@ function stepPlayer(m, p, inp) {
       dir = aimdx > 0 ? 1 : aimdx < 0 ? -1 : 1;                 // 正中向右
     }
     const dist = (Math.abs(p.vx) + MOVE_SPEED) * 0.5;
-    p.stam -= STAM_COST;
+    if (!m.dummyMode) p.stam -= STAM_COST; // 木桩模式：闪避不消耗体力
     p.x = clamp(p.x + dir * dist, PW, ARENA.w - PW);
     // 卡入地里/平台体：上浮到所在平台顶面
     for (const pl of PLATFORMS) {
