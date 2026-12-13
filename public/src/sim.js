@@ -452,8 +452,8 @@ function stepPlayer(m, p, inp) {
       // E毁灭菇弹：向鼠标方向发射一发大毁灭子弹（本体不造成伤害），命中敌人或弹道消失时于该处触发[毁灭菇爆炸]
       if (p.abilityBuf > 0 && p.abilityCd <= 0) {
         p.abilityBuf = 0;
-        // 特殊状态中E冷却降为3秒，否则7.5秒
-        p.abilityCd = (p.doomState > 0 && w.ult && w.ult.kind === 'selfblast') ? (w.ult.eCd || 3) : (ab.cooldown || 7.5);
+        // 特殊状态中E冷却降为2秒，否则7.5秒
+        p.abilityCd = (p.doomState > 0 && w.ult && w.ult.kind === 'selfblast') ? (w.ult.eCd || 2) : (ab.cooldown || 7.5);
         p.aimVec = aimUnit(p, inp);
         const a = p.aimVec;
         const sp = ab.speed || BULLET_SPEED;
@@ -502,7 +502,7 @@ function stepPlayer(m, p, inp) {
       // Q毁灭菇自爆：立即在自身处释放[毁灭菇爆炸]，并进入5秒特殊状态（无法普攻、E冷却降为1.5秒）；冷却15秒
       if (p.qBuf > 0 && p.qCd <= 0) {
         p.qBuf = 0;
-        p.qCd = ult.cooldown || 15;
+        p.qCd = ult.cooldown || 17;
         doomBlast(m, p.x, p.y - 34.75, p.i);
         p.doomState = ult.stateDur || 7;
         p.abilityCd = 0;          // 下一次E无CD：立即刷新E冷却，可马上施放
@@ -514,7 +514,7 @@ function stepPlayer(m, p, inp) {
       // 樱桃新星：360°均匀散射20发樱桃弹（900伤害/150%）；随后立即刷新E冷却，下一次E为强化E
       if (p.qBuf > 0 && p.qCd <= 0) {
         p.qBuf = 0;
-        p.qCd = ult.cooldown || 15;
+        p.qCd = ult.cooldown || 17;
         const n = ult.novaCount || 20;
         const sx = p.x, sy = p.y - RING_R;
         for (let i = 0; i < n; i++) {
@@ -576,7 +576,8 @@ function stepBullets(m) {
         b.x += (b.vx * DT) / n;
         b.y += ((b.vy || 0) * DT) / n;
         dead = b.x < -60 - br || b.x > ARENA.w + 60 + br
-          || b.y < -80 - br || b.y > ARENA.h + 80 + br;
+          || b.y < -80 - br || b.y > ARENA.h + 80 + br
+          || b.y >= ARENA.ground; // 子弹打到地面消失（平台不拦截，直接穿过）；毁灭菇弹落地面时于该处触发爆炸
         if (dead) break;
         for (const p of m.players) {
           if (p.dead || p.i === b.owner) continue;
