@@ -1,5 +1,5 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
-import { ARENA, PLATFORMS } from './sim.js?v=20261213p';
+import { ARENA, PLATFORMS } from './sim.js?v=20261213s';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
 const VIEW_W = 1600;
@@ -192,20 +192,21 @@ export class Renderer {
         ctx.arc(p.x, p.y - 34.75, 62, 0, Math.PI * 2);
         ctx.fill();
       }
-      if ((p.mg || 0) > 0) { // 杨桃磁场：半透明蓝白圆（半径400，随自身移动，呼吸明暗）
+      if ((p.mg || 0) > 0) { // 杨桃磁场：半透明蓝白圆（半径取mr，随自身移动，呼吸明暗）
+        const mr = p.mr || 400;
         const pulse = 0.10 + 0.05 * Math.sin(performance.now() / 130);
-        const fg = ctx.createRadialGradient(p.x, p.y - 34.75, 80, p.x, p.y - 34.75, 400);
+        const fg = ctx.createRadialGradient(p.x, p.y - 34.75, mr * 0.2, p.x, p.y - 34.75, mr);
         fg.addColorStop(0, `rgba(150,205,255,${(pulse * 0.6).toFixed(3)})`);
         fg.addColorStop(0.7, `rgba(120,180,255,${pulse.toFixed(3)})`);
         fg.addColorStop(1, `rgba(190,225,255,${(pulse * 0.85).toFixed(3)})`);
         ctx.fillStyle = fg;
         ctx.beginPath();
-        ctx.arc(p.x, p.y - 34.75, 400, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y - 34.75, mr, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = 'rgba(225,240,255,0.65)';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(p.x, p.y - 34.75, 400, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y - 34.75, mr, 0, Math.PI * 2);
         ctx.stroke();
       }
       spr.update(

@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213p';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213p';
-import { Renderer } from './render.js?v=20261213p';
-import { Net } from './net.js?v=20261213p';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213p';
+import { CharacterSprite } from './sprite.js?v=20261213s';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213s';
+import { Renderer } from './render.js?v=20261213s';
+import { Net } from './net.js?v=20261213s';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213s';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -185,6 +185,7 @@ function viewFromMatch(m) {
       ds: Math.round((p.doomState || 0) * 10) / 10,
       fz: Math.round(p.fz || 0), fzn: Math.round((p.fzT || 0) * 10) / 10, en: Math.round(p.energy || 0),
       mg: Math.round((p.magT || 0) * 10) / 10,
+      fzc: Math.round(p.fzCrit || 0), mr: Math.round(p.magR || 0),
     })),
     bullets: m.bullets.map((b) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt, Math.round(b.sz || 0)]),
   };
@@ -203,6 +204,7 @@ function viewFromSnap(s) {
       ds: p.ds || 0,
       fz: p.fz || 0, fzn: p.fzn || 0, en: p.en || 0,
       mg: p.mg || 0,
+      fzc: p.fzc || 0, mr: p.mr || 0,
     })),
     bullets: s.b || [],
   };
@@ -224,6 +226,7 @@ function lerpView(a, b, t) {
       ds: pb.ds || 0,
       fz: pb.fz || 0, fzn: pb.fzn || 0, en: pb.en || 0,
       mg: pb.mg || 0,
+      fzc: pb.fzc || 0, mr: pb.mr || 0,
     });
   }
   return out;

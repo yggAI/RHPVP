@@ -25,7 +25,6 @@ const RING_R = 34.75; // 植物光环半径（与 sprite.js: TARGET_MAX/2 + RING
 export const BULLET_TYPES = ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor'];
 const SPRUCE_TICK_CR = 18;      // 杉叶子弹接触判定半径（贴图36.75的一半）
 const SPRUCE_TRACK_R = 150;     // 追踪子弹索敌半径：自身半径150像素内有敌人则追踪
-const FREEZE_SLOW = 500;        // 冻结值阈值：>500 触发完全冰冻
 const FREEZE_DUR = 3;           // 完全冰冻持续3秒
 const STAR_CR = 12;             // 星弹接触判定半径（贴图30px的一半）
 const METEOR_FALL_SPEED = 1100; // 流星下坠速度（约0.8秒落地）
@@ -139,10 +138,12 @@ function makePlayer(i) {
     doomState: 0,   // 毁灭菇特殊状态剩余时间（>0：无法普攻、E冷却降为1.5秒）
     atkN: 0,        // 普攻计数：每4次普攻的第4次末发为大毁灭弹
     burstBig: false,
-    fz: 0,          // 冻结值：>0移速75%，>500触发完全冰冻后清空
-    fzT: 0,         // 完全冰冻剩余时间（>0：移速0、禁跳，可闪避）
+    fz: 0,          // 冻结值：>0移速75%，>【冻结临界】触发【冻结】后清空
+    fzT: 0,         // 【冻结】剩余时间（>0：移速0、禁跳禁攻，可闪避）
+    fzCrit: 500,    // 冻结临界：初始500，每【冻结】一次+100（每回合随玩家重置）
     energy: 0,      // 能量：杉叶子弹接触敌人积攒，E消耗全部恢复等量血量
-    magT: 0,        // 杨桃磁场剩余时间（>0：自身周围400px磁场生效中）
+    magT: 0,        // 杨桃磁场剩余时间（>0：自身周围磁场生效中）
+    magR: 0,        // 磁场半径（施放时取自技能配置，当前275）
     magTick: 0,     // 磁场伤害tick计时
     lastInp: null,  // 最近一帧输入（星弹0.3秒后按当前鼠标方向转向用）
     aimVec: null,
@@ -475,10 +476,8 @@ function stepPlayer(m, p, inp) {
         p.burstTick--;
         if (p.burstTick <= 0) {
           p.burstTick = ivTicks;
-          if (!frozen) { // 完全冰冻中不能攻击：连发剩余暂停，解冻后继续
-            p.burstLeft--;
-            fireShot(m, p, w, p.burstLeft === 0, inp); // 每4次普攻的第4次：末发为大毁灭弹
-          }
+          p.burstLeft--;
+          fireShot(m, p, w, p.burstLeft === 0, inp); // 每4次普攻的第4次：末发为大毁灭弹；冰冻只封锁新攻击，进行中的连发不暂停
         }
       }
       if (p.shootBuf > 0 && p.shootCd <= 0 && !(p.doomState > 0) && !frozen) { // 特殊状态/完全冰冻中无法普攻
@@ -541,6 +540,7 @@ function stepPlayer(m, p, inp) {
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || 10;
         p.magT = ab.duration || 5;
+        p.magR = ab.radius || 400;
         p.magTick = 0;
         p.kick = 1;
       }
@@ -568,11 +568,9 @@ function stepPlayer(m, p, inp) {
         p.abilityTick--;
         if (p.abilityTick <= 0) {
           p.abilityTick = ivTicks;
-          if (!frozen) { // 完全冰冻中不能攻击：弹幕剩余列暂停，解冻后继续
-            p.abilityQueue--;
-            p.aimVec = aimUnit(p, inp); // 每列发射前实时瞄准：E持续瞄向鼠标方向
-            fireAbilityColumn(m, p, ab);
-          }
+          p.abilityQueue--;
+          p.aimVec = aimUnit(p, inp); // 每列发射前实时瞄准：E持续瞄向鼠标方向；冰冻只封锁新攻击，进行中的弹幕不暂停
+          fireAbilityColumn(m, p, ab);
         }
       }
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
@@ -710,7 +708,8 @@ function stepPlayer(m, p, inp) {
         const nx = Math.max(foe2.x - PW, Math.min(cx, foe2.x + PW));
         const ny = Math.max(foe2.y - PH, Math.min(cy, foe2.y));
         const dx = cx - nx, dy = cy - ny;
-        if (dx * dx + dy * dy <= 400 * 400) {
+        const mr = p.magR || 400;
+        if (dx * dx + dy * dy <= mr * mr) {
           foe2.hp = Math.max(0, foe2.hp - 60);
           foe2.hurtTimer = 0.12;
           m.fx.push({ t: 'magtick', x: foe2.x, y: foe2.y - 34.75, dir: 0 });
@@ -743,11 +742,17 @@ function stepBullets(m) {
       continue;
     }
 
-    // 究极杨桃星弹：0.5倍弹速飞0.3秒→指向主人当前鼠标方向并加速至1倍弹速；【追踪子弹】75像素索敌（两阶段均生效）
-    if (b.phaseT != null) {
-      b.phaseT -= DT;
+    // 究极杨桃星弹制导：【追踪子弹】150像素索敌（普攻星弹与流星散射弹均适用）；
+    // 普攻星弹另有两段速度：0.5倍弹速飞0.3秒→指向主人当前鼠标方向并加速（aimSpdMul倍弹速）
+    if (b.phaseT != null || b.track) {
       const foeS = m.players[1 - b.owner];
-      const sp = (b.phaseT > 0 ? BULLET_SPEED * 0.5 : b.aimSpd);
+      let sp;
+      if (b.phaseT != null) {
+        b.phaseT -= DT;
+        sp = (b.phaseT > 0 ? BULLET_SPEED * 0.5 : b.aimSpd);
+      } else {
+        sp = Math.hypot(b.vx, b.vy) || BULLET_SPEED; // 散射弹：无两段制，追踪时保持原弹速
+      }
       let homing = false;
       if (b.track && foeS && !foeS.dead) {
         const dc = Math.hypot(b.x - foeS.x, b.y - (foeS.y - 31.5));
@@ -757,7 +762,7 @@ function stepBullets(m) {
           homing = true;
         }
       }
-      if (!b.aimed && b.phaseT <= 0) {
+      if (b.phaseT != null && !b.aimed && b.phaseT <= 0) {
         b.aimed = true; // 0.3秒到：指向主人当前鼠标方向并加速（若正在索敌则保持追踪方向）
         if (!homing) {
           const ow = m.players[b.owner];
@@ -796,7 +801,10 @@ function stepBullets(m) {
           foe.hp = Math.max(0, foe.hp - b.dmg);
           foe.hurtTimer = 0.12;
           foe.fz = (foe.fz || 0) + (b.freezeAdd || 5); // 每0.1秒+5冻结值
-          if (foe.fz > FREEZE_SLOW && foe.fzT <= 0) foe.fzT = FREEZE_DUR; // >500触发3秒完全冰冻
+          if (foe.fz > (foe.fzCrit || 500) && foe.fzT <= 0) {
+            foe.fzT = FREEZE_DUR;      // 超过冻结临界：冻结3秒
+            foe.fzCrit = (foe.fzCrit || 500) + 100; // 每【冻结】一次临界+100
+          }
           const owner = m.players[b.owner];
           if (owner) owner.energy = (owner.energy || 0) + (b.energyAdd || 5); // 为自身+5能量
           m.fx.push({ t: 'hit', x: b.x, y: b.y, dir: Math.sign(b.vx) || 0 });
@@ -897,6 +905,7 @@ function starMeteorBlast(m, x, y, owner, b) {
         x: x + ux * (k * 24), y: y + uy * (k * 24),
         vx: ux * BULLET_SPEED, vy: uy * BULLET_SPEED,
         owner, life: 1.25, dmg: b.scatterDmg || 150, bt: b.sbt, r: STAR_CR, sz: 36.75,
+        track: true, // 【追踪子弹】：150像素内有敌人则追踪
       });
     }
   }
@@ -942,6 +951,8 @@ export function snapshot(m) {
       fzn: Math.round((p.fzT || 0) * 10) / 10, // 完全冰冻剩余秒数
       en: Math.round(p.energy || 0), // 能量
       mg: Math.round((p.magT || 0) * 10) / 10, // 杨桃磁场剩余秒数
+      fzc: Math.round(p.fzCrit || 0), // 冻结临界
+      mr: Math.round(p.magR || 0), // 磁场半径
       d: p.dead ? 1 : 0, st: p.animState,
     })),
     b: m.bullets.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.vx), Math.round(b.vy), b.owner, b.bt, Math.round(b.sz || 0)]),
