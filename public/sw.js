@@ -4,7 +4,7 @@
  *  - 静态资源（js/css/图标/manifest）缓存优先（版本化缓存名，新版本部署后自动重建）
  *  - API（/api/）与跨源请求不缓存
  */
-const VERSION = '20261213z5b';
+const VERSION = '20261213z5c';
 const CACHE = `ga-static-${VERSION}`;
 
 const ASSETS = [
@@ -12,6 +12,9 @@ const ASSETS = [
   'assets/ref/doombullet.png', 'assets/ref/doombullet_big.png', 'assets/ref/doomgatling.png',
   'assets/ref/doomgatling1.png', 'assets/ref/peabullet.png', 'assets/ref/sniperpea.png',
   'assets/ref/ultimategatling.png', 'assets/ref/ultimategatling1.png',
+  'assets/ref/sprucebullet.png', 'assets/ref/ultimatestar.png', 'assets/ref/ultimatestar1.png',
+  'assets/ref/starmeteor.png', 'assets/ref/dummy.png',
+  'assets/ref/cattail.png', 'assets/ref/cattail1.png', 'assets/ref/cattail-fly.png', 'assets/ref/cattail-bullet.png',
 ];
 
 const CORE = [

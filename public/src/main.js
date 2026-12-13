@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213z5b';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z5b';
-import { Renderer } from './render.js?v=20261213z5b';
-import { Net } from './net.js?v=20261213z5b';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z5b';
+import { CharacterSprite } from './sprite.js?v=20261213z5c';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z5c';
+import { Renderer } from './render.js?v=20261213z5c';
+import { Net } from './net.js?v=20261213z5c';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z5c';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -1026,9 +1026,28 @@ setControls(controls.mode);
 updateStageScale();
 boot();
 
-/* PWA：注册 Service Worker（静态资源离线缓存；http/https 环境下生效） */
+// 菜单右下角版本徽标：便于核对当前实际运行的版本（随每次发版 bump）
+{
+  const v = '20261213z5c';
+  const el = document.createElement('div');
+  el.id = 'ver-badge';
+  el.textContent = 'v' + v;
+  el.style.cssText = 'position:fixed;right:10px;bottom:8px;font:600 11px/1 ui-monospace,monospace;color:#5a6678;z-index:50;pointer-events:none;letter-spacing:.5px';
+  document.body.appendChild(el);
+}
+
+/* PWA：注册 Service Worker（静态资源离线缓存；http/https 环境下生效）
+ * 升级机制：新SW安装完成并接管页面（controllerchange）后自动刷新一次，
+ * 确保同源旧缓存立即切换到新版本（会话内只刷一次，避免死循环） */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
+    let reloaded = false;
+    try { reloaded = sessionStorage.getItem('sw-claimed') === '1'; } catch (e) {}
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloaded) return;
+      try { sessionStorage.setItem('sw-claimed', '1'); } catch (e) {}
+      location.reload(); // 新SW接管：自动刷新一次以加载新资源
+    });
   });
 }
