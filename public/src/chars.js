@@ -9,13 +9,13 @@ export const CHARACTERS = [
       type: 'burst', count: 4, dmg: 300, cooldown: 1.5, interval: 0.15, bullet: 'doom', // 每1.5秒向鼠标方向连射4发小毁灭子弹（每发300伤害）
       bigEvery: 4, bigDmg: 1800, bigBullet: 'doomBig', bigR: 24.5, bigCd: 4.5, // 每4次普攻的第4次：第4发为大毁灭子弹（1800/200%），该发出膛后4.5秒不能普攻
       ai: { prefDist: 340, prefRange: 110 }, // AI理想距离实时在340±110内漂移
-      ability: { kind: 'blastshell', dmg: 1800, cooldown: 7.5, startCd: 7.5, bullet: 'doomBig', r: 24.5 }, // E：向鼠标方向发射大毁灭子弹（直伤1800/200%），命中或消失时触发毁灭菇爆炸
-      ult: { kind: 'selfblast', cooldown: 15, startCd: 15, blastR: 400, blastDmg: 1800, stateDur: 7, eCd: 2 }, // Q：自身处毁灭菇爆炸+7秒特殊状态（禁普攻、E冷却2秒、下一次E无CD）
+      ability: { kind: 'blastshell', dmg: 1800, cooldown: 7.5, startCd: 7.5, bullet: 'doomBig', r: 36.8 }, // E：向鼠标方向发射大毁灭子弹（直伤1800，体积为普通子弹300%），命中或消失时触发毁灭菇爆炸
+      ult: { kind: 'selfblast', cooldown: 15, startCd: 15, blastR: 400, blastDmg: 1800, stateDur: 7, eCd: 3 }, // Q：自身处毁灭菇爆炸+7秒特殊状态（禁普攻、E冷却3秒、下一次E无CD）
     },
     codex: {
       attack: '毁灭菇连射：每 1.5 秒向鼠标方向连射 4 发小毁灭子弹（每发 300 伤害）。每 4 次普攻的第 4 次普攻中，第 4 发子弹变为大毁灭子弹——伤害 1800、体积为普通子弹的 200%，该发射出后 4.5 秒内不能普攻。',
-      ability: '毁灭菇弹（E）：向鼠标方向发射一发大毁灭子弹（体积 200%），命中造成 1800 伤害，并在命中处或弹道消失处释放[毁灭菇爆炸]，冷却 7.5 秒，开局即进入 7.5 秒冷却。',
-      ult: '毁灭菇自爆（Q）：冷却 15 秒（开局即进入 15 秒冷却），立即在自身处释放[毁灭菇爆炸]，并进入 7 秒特殊状态：下一次 E 无冷却（可立即施放），期间无法普攻，E 的冷却降为 2 秒。',
+      ability: '毁灭菇弹（E）：向鼠标方向发射一发大毁灭子弹（体积为普通子弹的 300%），命中造成 1800 伤害，并在命中处或弹道消失处释放[毁灭菇爆炸]，冷却 7.5 秒，开局即进入 7.5 秒冷却。',
+      ult: '毁灭菇自爆（Q）：冷却 15 秒（开局即进入 15 秒冷却），立即在自身处释放[毁灭菇爆炸]，并进入 7 秒特殊状态：下一次 E 无冷却（可立即施放），期间无法普攻，E 的冷却降为 3 秒。',
     },
     skins: [
       { id: 'classic', name: '经典', file: '/assets/ref/doomgatling.png' },
@@ -30,14 +30,14 @@ export const CHARACTERS = [
       type: 'burst', count: 4, dmg: 300, cooldown: 1.5, interval: 0.15, bullet: 'cherry',
       ai: { prefDist: 230, prefRange: 90 }, // AI理想距离：实时在230±90内平滑漂移
       ability: { dmg: 900, columns: 4, perColumn: 3, interval: 0.15, cooldown: 6.5, startCd: 6.5, bullet: 'cherry' }, // 开局即进入6.5秒冷却
-      // Q大招「樱桃新星」：冷却15秒（开局即进入15秒冷却，战斗开始后计时），向周围360°均匀散射20发樱桃弹（900伤害/150%）；
+      // Q大招「樱桃新星」：冷却12秒（开局即进入12秒冷却，战斗开始后计时），向周围360°均匀散射20发樱桃弹（900伤害/150%）；
       // 释放后立即刷新E冷却，并将下一次E强化为「强化E」：上下±10~60°各2发（每发1200伤害/200%）
-      ult: { kind: 'nova', cooldown: 15, startCd: 15, novaCount: 20, novaDmg: 900, bullet: 'cherry', eDmg: 1200, eBullet: 'cherryBig', angles: [10, 20, 30, 40, 50, 60] },
+      ult: { kind: 'nova', cooldown: 12, startCd: 12, novaCount: 20, novaDmg: 900, bullet: 'cherry', eDmg: 1200, eBullet: 'cherryBig', angles: [10, 20, 30, 40, 50, 60] },
     },
     codex: {
       attack: '樱桃爆发：每 1.5 秒连射 4 发樱桃弹（每发 300 伤害），射速全场最快。',
-      ability: '樱桃弹幕（E）：沿瞄准方向的垂直轴打出 4 列 × 每列 3 发共 12 颗樱桃弹（每颗 900 伤害，体积 150%），冷却 6.5 秒，开局即进入 6.5 秒冷却。近距离覆盖极强，适合贴脸瞬秒。',
-      ult: '樱桃新星：冷却 15 秒（开局即进入 15 秒冷却，战斗开始后计时），立即向周围 360° 均匀散射 20 发樱桃弹（每发 900 伤害，体积 150%）。释放后立即刷新 E 冷却，并将下一次 E 强化为「强化E」：额外沿上下 ±10°/20°/30°/40°/50°/60° 各射出 2 发巨型樱桃弹（每发 1200 伤害，体积 200%）。',
+      ability: '樱桃弹幕（E）：沿瞄准方向的垂直轴打出 4 列 × 每列 3 发共 12 颗樱桃弹（每颗 900 伤害，体积 150%），弹幕持续瞄向鼠标方向（逐列实时瞄准），冷却 6.5 秒，开局即进入 6.5 秒冷却。近距离覆盖极强，适合贴脸瞬秒。',
+      ult: '樱桃新星：冷却 12 秒（开局即进入 12 秒冷却，战斗开始后计时），立即向周围 360° 均匀散射 20 发樱桃弹（每发 900 伤害，体积 150%）。释放后立即刷新 E 冷却，并将下一次 E 强化为「强化E」：额外沿上下 ±10°/20°/30°/40°/50°/60° 各射出 2 发巨型樱桃弹（每发 1200 伤害，体积 200%）。',
     },
     skins: [
       { id: 'classic', name: '经典', file: '/assets/ref/ultimategatling.png' },

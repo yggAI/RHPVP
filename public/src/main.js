@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213a';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213a';
-import { Renderer } from './render.js?v=20261213a';
-import { Net } from './net.js?v=20261213a';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213a';
+import { CharacterSprite } from './sprite.js?v=20261213b';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213b';
+import { Renderer } from './render.js?v=20261213b';
+import { Net } from './net.js?v=20261213b';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213b';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -184,7 +184,7 @@ function viewFromMatch(m) {
       qc: Math.round(p.qCharges || 0), qd: Math.round((p.qCd || 0) * 10) / 10,
       ds: Math.round((p.doomState || 0) * 10) / 10,
     })),
-    bullets: m.bullets.map((b) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt]),
+    bullets: m.bullets.map((b) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt, Math.round(b.sz || 0)]),
   };
 }
 

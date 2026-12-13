@@ -1,5 +1,5 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
-import { ARENA, PLATFORMS } from './sim.js?v=20261213a';
+import { ARENA, PLATFORMS } from './sim.js?v=20261213b';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
 const VIEW_W = 1600;
@@ -208,8 +208,8 @@ export class Renderer {
     }
 
     // bullets
-    for (const [x, y, vx, vy, owner, bt] of state.bullets || []) {
-      this.drawBullet(ctx, x, y, vx, vy, bt);
+    for (const [x, y, vx, vy, owner, bt, sz] of state.bullets || []) {
+      this.drawBullet(ctx, x, y, vx, vy, bt, sz);
     }
 
     // particles
@@ -357,11 +357,12 @@ export class Renderer {
     ctx.restore();
   }
 
-  drawBullet(ctx, x, y, vx, vy, bt) {
+  drawBullet(ctx, x, y, vx, vy, bt, sz = 0) {
     const ang = Math.atan2(vy || 0, vx || 1);
     const img = this.bulletImages[bt];
     if (img) {
-      const size = bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : 24.5; // 大毁灭子弹200%、樱桃弹150%、强化E巨型樱桃200%，普通弹24.5
+      // 大毁灭子弹200%（普攻大毁灭弹）；E毁灭菇弹经 sz 覆盖为普通子弹300%；樱桃弹150%、强化E巨型樱桃200%，普通弹24.5
+      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : 24.5);
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(ang);

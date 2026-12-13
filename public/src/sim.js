@@ -452,16 +452,16 @@ function stepPlayer(m, p, inp) {
       // E毁灭菇弹：向鼠标方向发射一发大毁灭子弹（本体不造成伤害），命中敌人或弹道消失时于该处触发[毁灭菇爆炸]
       if (p.abilityBuf > 0 && p.abilityCd <= 0) {
         p.abilityBuf = 0;
-        // 特殊状态中E冷却降为2秒，否则7.5秒
-        p.abilityCd = (p.doomState > 0 && w.ult && w.ult.kind === 'selfblast') ? (w.ult.eCd || 2) : (ab.cooldown || 7.5);
+        // 特殊状态中E冷却降为3秒，否则7.5秒
+        p.abilityCd = (p.doomState > 0 && w.ult && w.ult.kind === 'selfblast') ? (w.ult.eCd || 3) : (ab.cooldown || 7.5);
         p.aimVec = aimUnit(p, inp);
         const a = p.aimVec;
         const sp = ab.speed || BULLET_SPEED;
         m.bullets.push({
           x: p.x, y: p.y - RING_R,
           vx: a.ax * sp, vy: a.ay * sp,
-          owner: p.i, life: 1.25, dmg: ab.dmg || 1800, bt: ab.bt, r: ab.r || 36.8,
-          shell: true, // 命中造成1800伤害并触发毁灭菇爆炸；弹道消失时也触发
+          owner: p.i, life: 1.25, dmg: ab.dmg || 1800, bt: ab.bt, r: ab.r || 36.8, sz: 73.5,
+          shell: true, // 命中造成1800伤害并触发毁灭菇爆炸；弹道消失时也触发（体积为普通子弹300%）
         });
         m.fx.push({ t: 'muzzle', x: p.x, y: p.y - RING_R, dir: Math.sign(a.ax) || p.facing });
         p.kick = 1;
@@ -473,6 +473,7 @@ function stepPlayer(m, p, inp) {
         if (p.abilityTick <= 0) {
           p.abilityTick = ivTicks;
           p.abilityQueue--;
+          p.aimVec = aimUnit(p, inp); // 每列发射前实时瞄准：E持续瞄向鼠标方向
           fireAbilityColumn(m, p, ab);
         }
       }
@@ -667,7 +668,7 @@ export function snapshot(m) {
       ds: Math.round((p.doomState || 0) * 10) / 10, // 毁灭菇特殊状态剩余时间
       d: p.dead ? 1 : 0, st: p.animState,
     })),
-    b: m.bullets.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.vx), Math.round(b.vy), b.owner, b.bt]),
+    b: m.bullets.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.vx), Math.round(b.vy), b.owner, b.bt, Math.round(b.sz || 0)]),
     fx: m.fx.map((f) => [f.t, Math.round(f.x), Math.round(f.y), f.dir || 0]),
   };
 }
