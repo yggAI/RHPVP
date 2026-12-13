@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213z5g';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z5g';
-import { Renderer } from './render.js?v=20261213z5g';
-import { Net } from './net.js?v=20261213z5g';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z5g';
+import { CharacterSprite } from './sprite.js?v=20261213z5i';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z5i';
+import { Renderer } from './render.js?v=20261213z5i';
+import { Net } from './net.js?v=20261213z5i';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z5i';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -1028,7 +1028,7 @@ boot();
 
 // 菜单右下角版本徽标：便于核对当前实际运行的版本（随每次发版 bump）
 {
-  const v = '20261213z5g';
+  const v = '20261213z5i';
   const el = document.createElement('div');
   el.id = 'ver-badge';
   el.textContent = 'v' + v;

@@ -569,7 +569,7 @@ function stepPlayer(m, p, inp) {
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || 10;
-        summonDrone(m, p, 4); // 僚机持续4秒
+        summonDrone(m, p, 3); // 僚机持续3秒
         p.kick = 1;
       }
     } else if (ab && ab.kind === 'blastshell') {
@@ -627,7 +627,7 @@ function stepPlayer(m, p, inp) {
       if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.qBuf = 0;
         p.qCd = ult.cooldown || 15;
-        p.drs = ult.stateDur || 6;
+        p.drs = ult.stateDur || 8;
         p.dronHits = 0;
         m.fx.push({ t: 'muzzle', x: p.x, y: p.y - 34.75, dir: 0 });
         p.kick = 1;
@@ -785,7 +785,7 @@ function summonDrone(m, p, life) {
     y: p.y - 34.75 - 200, // 头顶上方200像素
     state: 'fall',
     fireT: 0.15,
-    life: life || 4, // 僚机持续4秒
+    life: life || 3, // 僚机持续3秒
     dir: p.facing || 1, // 攻击方向（跟随主人移动趋势，随齐射更新；贴图与悬停侧同步）
   });
   m.fx.push({ t: 'muzzle', x: p.x, y: p.y - 34.75 - 160, dir: 0 });
@@ -850,9 +850,9 @@ function cattailHit(m, owner, src) {
   if (!owner || !(owner.drs > 0)) return;
   if (src && src.fromDrone) return; // 僚机子弹命中不计入召唤计数
   owner.dronHits = (owner.dronHits || 0) + 1;
-  if (owner.dronHits >= 4) {
+  if (owner.dronHits >= 3) { // 命中3次即召唤
     owner.dronHits = 0;
-    summonDrone(m, owner, 4);
+    summonDrone(m, owner, 3);
   }
 }
 
