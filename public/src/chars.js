@@ -10,12 +10,12 @@ export const CHARACTERS = [
       bigEvery: 4, bigDmg: 1800, bigBullet: 'doomBig', bigR: 24.5, bigCd: 4.5, // 每4次普攻的第4次：第4发为大毁灭子弹（1800/200%），该发出膛后4.5秒不能普攻
       ai: { prefDist: 340, prefRange: 110 }, // AI理想距离实时在340±110内漂移
       ability: { kind: 'blastshell', dmg: 1800, cooldown: 7.5, startCd: 7.5, bullet: 'doomBig', r: 24.5 }, // E：向鼠标方向发射大毁灭子弹（直伤1800/200%），命中或消失时触发毁灭菇爆炸
-      ult: { kind: 'selfblast', cooldown: 15, startCd: 15, blastR: 400, blastDmg: 1800, stateDur: 7, eCd: 1.5 }, // Q：自身处毁灭菇爆炸+7秒特殊状态（禁普攻、E冷却1.5秒、下一次E无CD）
+      ult: { kind: 'selfblast', cooldown: 15, startCd: 15, blastR: 400, blastDmg: 1800, stateDur: 7, eCd: 2 }, // Q：自身处毁灭菇爆炸+7秒特殊状态（禁普攻、E冷却2秒、下一次E无CD）
     },
     codex: {
       attack: '毁灭菇连射：每 1.5 秒向鼠标方向连射 4 发小毁灭子弹（每发 300 伤害）。每 4 次普攻的第 4 次普攻中，第 4 发子弹变为大毁灭子弹——伤害 1800、体积为普通子弹的 200%，该发射出后 4.5 秒内不能普攻。',
       ability: '毁灭菇弹（E）：向鼠标方向发射一发大毁灭子弹（体积 200%），命中造成 1800 伤害，并在命中处或弹道消失处释放[毁灭菇爆炸]，冷却 7.5 秒，开局即进入 7.5 秒冷却。',
-      ult: '毁灭菇自爆（Q）：冷却 15 秒（开局即进入 15 秒冷却），立即在自身处释放[毁灭菇爆炸]，并进入 7 秒特殊状态：下一次 E 无冷却（可立即施放），期间无法普攻，E 的冷却降为 1.5 秒。',
+      ult: '毁灭菇自爆（Q）：冷却 15 秒（开局即进入 15 秒冷却），立即在自身处释放[毁灭菇爆炸]，并进入 7 秒特殊状态：下一次 E 无冷却（可立即施放），期间无法普攻，E 的冷却降为 2 秒。',
     },
     skins: [
       { id: 'classic', name: '经典', file: '/assets/ref/doomgatling.png' },

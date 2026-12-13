@@ -452,8 +452,8 @@ function stepPlayer(m, p, inp) {
       // E毁灭菇弹：向鼠标方向发射一发大毁灭子弹（本体不造成伤害），命中敌人或弹道消失时于该处触发[毁灭菇爆炸]
       if (p.abilityBuf > 0 && p.abilityCd <= 0) {
         p.abilityBuf = 0;
-        // 特殊状态中E冷却降为1.5秒，否则7.5秒
-        p.abilityCd = (p.doomState > 0 && w.ult && w.ult.kind === 'selfblast') ? (w.ult.eCd || 1.5) : (ab.cooldown || 7.5);
+        // 特殊状态中E冷却降为2秒，否则7.5秒
+        p.abilityCd = (p.doomState > 0 && w.ult && w.ult.kind === 'selfblast') ? (w.ult.eCd || 2) : (ab.cooldown || 7.5);
         p.aimVec = aimUnit(p, inp);
         const a = p.aimVec;
         const sp = ab.speed || BULLET_SPEED;
