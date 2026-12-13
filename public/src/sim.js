@@ -471,7 +471,8 @@ function stepPlayer(m, p, inp) {
   // shooting
   const w = m.weapons[p.i] || DEFAULT_WEAPONS[0];
   const shootPressed = inp.shoot && !p.prev.shoot;
-  if (shootPressed) p.shootBuf = 0.12; // absorb click timing jitter
+  // 长按连射：连发型武器按住普攻键时，冷却一到自动再射一轮（点按的0.12秒缓冲行为不变）
+  if (shootPressed || (inp.shoot && p.shootCd <= 0)) p.shootBuf = 0.12;
   if (m.phase === 'fight') {
     if (w.type === 'starburst') {
       // 究极杨桃：每1.5秒一轮五向星扇（按冷却自动连发，与auto相同按住即射）；完全冰冻中不能攻击
