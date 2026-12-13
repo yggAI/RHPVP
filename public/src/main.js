@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213d';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213d';
-import { Renderer } from './render.js?v=20261213d';
-import { Net } from './net.js?v=20261213d';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213d';
+import { CharacterSprite } from './sprite.js?v=20261213e';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213e';
+import { Renderer } from './render.js?v=20261213e';
+import { Net } from './net.js?v=20261213e';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213e';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -733,10 +733,18 @@ async function createRoom() {
     $('name-p2').textContent = 'RIVAL';
     show('lobby');
 
-    net.onOpen = () => {
+    let startedSent = false;
+    const doStart = () => {
+      if (startedSent) return; // 中继/直连交接时只发一次开局
+      startedSent = true;
       const pi = net.peerInfo || {};
       startGame(selection.char, selection.skin, pi.guestChar ?? 0, pi.guestSkin ?? 0);
       net.send(startMessage(net));
+    };
+    net.onOpen = doStart;
+    net.onRelay = () => {
+      $('lobby-status').textContent = '直连失败，已切换中继模式（延迟较高）';
+      doStart();
     };
     net.onMessage = (msg) => {
       if (msg.t === 'input') {
@@ -782,9 +790,12 @@ async function joinRoom() {
     $('name-p2').textContent = 'YOU (GUEST)';
     $('room-badge').textContent = 'ROOM ' + r.code;
     show('hud');
+    $('hud-wait-text').textContent = '正在建立连接…';
+    $('hud-wait').style.display = 'flex'; // 连接建立前不再显示空血条，明确等待状态
 
     net.onMessage = (msg) => {
       if (msg.t === 'start') {
+        $('hud-wait').style.display = 'none';
         startGame(
           msg.hostChar ?? 0, msg.hostSkin ?? 0,
           msg.guestChar ?? selection.char, msg.guestSkin ?? selection.skin,
@@ -804,11 +815,16 @@ async function joinRoom() {
       toast('已连接，等待开始…');
       net.startPing();
     };
+    net.onRelay = () => {
+      $('hud-wait-text').textContent = '直连失败，已切换中继模式（延迟较高）';
+      toast('直连失败，已切换中继模式（延迟较高）');
+    };
     net.onClose = () => {
       toast('连接已断开');
       cleanupToMenu();
     };
     await net.guestConnect();
+    net.startPing(); // 中继模式下也要保活延迟测量（直连场景重复调用无副作用）
   } catch (e) {
     toast('加入失败：' + e.message);
   }
@@ -831,6 +847,8 @@ function cleanupToMenu() {
   state.match = null;
   state.mode = null;
   state.snaps = [];
+  const hw = $('hud-wait'); // 房客等待提示随对局结束一并隐藏
+  if (hw) hw.style.display = 'none';
   state.sprites.forEach((s) => { s.roll = 0; s.flash = 0; });
   state.renderer.clearIdle(); // 清掉画布上的对局残影
   const cc = $('cam-ctrl'); // 斗蛐蛐视角选择随对局结束一并隐藏，不残留到主菜单

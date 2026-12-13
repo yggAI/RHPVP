@@ -133,6 +133,26 @@ canvas#game {
 }
 .screen.active { display: flex; }
 
+/* 联机等待提示：连接建立前遮住空血条，明确当前状态 */
+.hud-wait {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 11, 20, 0.78);
+  pointer-events: none;
+}
+.hud-wait p {
+  font-size: 20px;
+  font-weight: 700;
+  color: #dfe7f2;
+  letter-spacing: 1px;
+  text-align: center;
+  padding: 0 24px;
+}
+
 #hud {
   pointer-events: none;
   background: none;

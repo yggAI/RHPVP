@@ -3,8 +3,13 @@
 const RTC_CFG = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }, // 必须带 stun: 前缀，否则 RTCPeerConnection 构造直接抛错，联机完全不可用
+    // 公共 TURN 中继：跨网络 / 对称 NAT（手机蜂窝网络等）下 P2P 直连失败时的兜底路径
+    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
   ],
+  iceCandidatePoolSize: 4,
 };
 
 export class Net {
@@ -22,10 +27,20 @@ export class Net {
     this.onMessage = null;
     this.onClose = null;
     this.onPeerJoin = null;
+    this.onRelay = null; // 直连失败切换中继模式时触发
     this.ping = 0;
     this.tx = 0;
     this.rx = 0;
     this.lastRx = null;
+    // ICE 候选缓冲：远端描述就绪前到达的候选先缓存，避免被静默丢弃（跨网络致命）
+    this.pendingIce = [];
+    this.remoteSet = false;
+    // 中继兜底：直连超时后经由 HTTP 信令通道转发游戏消息
+    this.relayMode = false;
+    this.relayTimer = null;
+    this.relayArmTimer = null;
+    this.dcOpen = false;
+    this.rLast = { input: null, inputKey: '', snap: null, snapKey: '', pingMsg: null };
   }
 
   async api(path, opts) {
@@ -92,13 +107,29 @@ export class Net {
   handleSignal(msg) {
     if (!msg) return;
     console.log('[signal]', this.role, msg.t, msg.candidate ? 'candidate' : '');
-    if (msg.t === 'offer' && this.role === 'guest') {
+    if (msg.t === 'g') {
+      // 中继模式下的游戏消息（与数据通道同构）：ping/pong 在此就地处理，其余分发给游戏层
+      const d = msg.d;
+      if (!d) return;
+      if (d.t === 'ping') { this.send({ t: 'pong', id: d.id }); return; }
+      if (d.t === 'pong') { this.ping = Math.round(performance.now() - d.id); return; }
+      this.onMessage?.(d);
+    } else if (msg.t === 'offer' && this.role === 'guest') {
       this.acceptOffer(msg.sdp);
     } else if (msg.t === 'answer' && this.role === 'host') {
-      this.pc.setRemoteDescription(msg.sdp).catch(() => {});
+      this.pc.setRemoteDescription(msg.sdp)
+        .then(() => { this.remoteSet = true; this.flushIce(); })
+        .catch(() => {});
     } else if (msg.t === 'ice') {
-      this.pc?.addIceCandidate(msg.candidate).catch(() => {});
+      if (this.pc && this.remoteSet) this.pc.addIceCandidate(msg.candidate).catch(() => {});
+      else if (this.pc) this.pendingIce.push(msg.candidate); // 远端描述未就绪，先缓存
     }
+  }
+
+  flushIce() {
+    const list = this.pendingIce;
+    this.pendingIce = [];
+    for (const c of list) this.pc?.addIceCandidate(c).catch(() => {});
   }
 
   async hostWaitForGuest(onJoin) {
@@ -131,6 +162,7 @@ export class Net {
     await this.pc.setLocalDescription(offer);
     await this.sendSignal(this.peer, { t: 'offer', sdp: this.pc.localDescription });
     this.startPolling();
+    this.armRelay(); // 直连迟迟未建立时启用 HTTP 中继兜底
   }
 
   async guestConnect() {
@@ -145,14 +177,61 @@ export class Net {
       if (e.candidate) this.sendSignal(this.peer, { t: 'ice', candidate: e.candidate }).catch(() => {});
     };
     this.startPolling();
+    this.armRelay();
   }
 
   async acceptOffer(sdp) {
     console.log('[rtc] accepting offer');
     await this.pc.setRemoteDescription(sdp);
+    this.remoteSet = true;
+    this.flushIce();
     const answer = await this.pc.createAnswer();
     await this.pc.setLocalDescription(answer);
     await this.sendSignal(this.peer, { t: 'answer', sdp: this.pc.localDescription });
+  }
+
+  /* ------------ HTTP 中继兜底（直连失败时经信令服务器转发游戏消息） ------------ */
+
+  armRelay(delayMs = 8000) {
+    if (this.relayMode) return;
+    clearTimeout(this.relayArmTimer);
+    this.relayArmTimer = setTimeout(() => {
+      if (!this.dcOpen) this.enableRelay();
+    }, delayMs);
+  }
+
+  enableRelay() {
+    if (this.relayMode || this.dcOpen) return;
+    console.log('[net] relay mode on', this.role);
+    this.relayMode = true;
+    this.flush();
+    this.relayTimer = setInterval(() => this.flush(), 120);
+    this.onRelay?.();
+  }
+
+  stopRelay() {
+    clearInterval(this.relayTimer);
+    this.relayTimer = null;
+    this.rLast = { input: null, inputKey: '', snap: null, snapKey: '', pingMsg: null };
+  }
+
+  flush() {
+    if (!this.relayMode || this.dcOpen) return;
+    const r = this.rLast;
+    if (r.input) {
+      const k = JSON.stringify(r.input);
+      if (k !== r.inputKey) { r.inputKey = k; this.sendRelayNow(r.input); }
+    }
+    if (r.snap) {
+      const k = r.snap.tick ?? 0;
+      if (k !== r.snapKey) { r.snapKey = k; this.sendRelayNow(r.snap); }
+    }
+    if (r.pingMsg) { this.sendRelayNow(r.pingMsg); r.pingMsg = null; }
+  }
+
+  sendRelayNow(msg) {
+    this.sendSignal(this.peer, { t: 'g', d: msg }).catch(() => {});
+    this.tx++;
   }
 
   startPolling() {
@@ -166,6 +245,8 @@ export class Net {
   wireChannel() {
     this.dc.onopen = () => {
       console.log('[rtc] datachannel open', this.role);
+      this.dcOpen = true;
+      this.stopRelay(); // 直连已恢复，停用 HTTP 中继
       this.onOpen?.();
     };
     this.dc.onmessage = (e) => {
@@ -192,18 +273,29 @@ export class Net {
     if (this.dc && this.dc.readyState === 'open') {
       this.dc.send(JSON.stringify(msg));
       this.tx++;
+      return;
+    }
+    if (this.relayMode) {
+      // 中继模式：高频消息（输入/快照/ping）只保留最新一份，按节拍合并发送；其余立即转发
+      const r = this.rLast;
+      if (msg.t === 'input') r.input = msg;
+      else if (msg.t === 'snap') r.snap = msg;
+      else if (msg.t === 'ping' || msg.t === 'pong') r.pingMsg = msg;
+      else this.sendRelayNow(msg);
     }
   }
 
   startPing() {
     setInterval(() => {
-      if (this.dc?.readyState === 'open') this.send({ t: 'ping', id: performance.now() });
+      if (this.dcOpen || this.relayMode) this.send({ t: 'ping', id: performance.now() });
     }, 2000);
   }
 
   destroy() {
     clearTimeout(this.pollTimer);
     clearTimeout(this.stateTimer);
+    clearTimeout(this.relayArmTimer);
+    this.stopRelay();
     try { this.dc?.close(); } catch (e) {}
     try { this.pc?.close(); } catch (e) {}
   }
