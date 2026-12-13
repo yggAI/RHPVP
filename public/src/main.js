@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213h';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213h';
-import { Renderer } from './render.js?v=20261213h';
-import { Net } from './net.js?v=20261213h';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213h';
+import { CharacterSprite } from './sprite.js?v=20261213i';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213i';
+import { Renderer } from './render.js?v=20261213i';
+import { Net } from './net.js?v=20261213i';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213i';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -600,11 +600,14 @@ function renderCodex() {
     const attack = c.codex && c.codex.attack ? c.codex.attack : '—';
     const ability = c.codex && c.codex.ability ? c.codex.ability : '无 E 技能';
     const ult = c.codex && c.codex.ult ? `<p><b>Q 大招</b>${c.codex.ult}</p>` : '';
+    const dps = c.codex && c.codex.dps
+      ? `<p class="codex-dps"><b>理论最高平均 DPS</b>≈${c.codex.dps.total}（${c.codex.dps.parts}）<span class="codex-dps-note">对单体·全部命中·无限续航稳态循环；Q 的附加机制增益（强化E、免费E等）未计入，实战峰值更高。</span></p>`
+      : '';
     item.innerHTML = `
       <h3>${i + 1}. ${c.name}</h3>
       <div class="codex-sub">${c.subtitle} · HP <span class="codex-hp">${MAX_HP}</span></div>
       <p><b>普攻</b>${attack}</p>
-      <p><b>E 技能</b>${ability}</p>${ult}`;
+      <p><b>E 技能</b>${ability}</p>${ult}${dps}`;
     list.appendChild(item);
   });
 }

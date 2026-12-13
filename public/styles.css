@@ -133,6 +133,19 @@ canvas#game {
 }
 .screen.active { display: flex; }
 
+/* 图鉴：理论最高平均DPS */
+.codex-dps {
+  margin-top: 6px;
+  color: #ffd27a;
+}
+.codex-dps-note {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #7f8b9c;
+}
+
 /* 联机等待提示：连接建立前遮住空血条，明确当前状态 */
 .hud-wait {
   position: absolute;
