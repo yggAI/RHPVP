@@ -784,7 +784,7 @@ function summonDrone(m, p, life) {
     x: p.x,
     y: p.y - 34.75 - 200, // 头顶上方200像素
     state: 'fall',
-    fireT: 0.15,
+    fireT: 0.2, // 首轮齐射计时（0.2秒一轮）
     life: life || 3, // 僚机持续3秒
     dir: p.facing || 1, // 攻击方向（跟随主人移动趋势，随齐射更新；贴图与悬停侧同步）
   });
@@ -829,7 +829,7 @@ function stepDrones(m) {
     if (d.state === 'fall') {
       d.y += 360 * DT; // 降落约0.55秒
       d.x += (Math.max(40, Math.min(ARENA.w - 40, ow.x)) - d.x) * Math.min(1, 6 * DT);
-      if (d.y >= ty) { d.state = 'hover'; d.fireT = 0.15; }
+      if (d.y >= ty) { d.state = 'hover'; d.fireT = 0.2; }
     } else {
       // 跟随：悬停在攻击方向一侧（随移动趋势同步）；贴墙时夹紧在场景内，避免僚机越界导致子弹出膛即被清除
       const tx = Math.max(40, Math.min(ARENA.w - 40, ow.x + (d.dir || ow.facing || 1) * 52));
@@ -839,7 +839,7 @@ function stepDrones(m) {
       if (d.fireT <= 0) {
         // 僚机是自主单位：主人被完全冰冻时依然攻击（仅主人死亡/僚机寿命到期才停止）
         fireDroneColumn(m, d, ow);
-        d.fireT += 0.15;
+        d.fireT += 0.2;
       }
     }
   }
