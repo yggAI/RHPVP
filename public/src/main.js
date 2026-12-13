@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213z3b';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z3b';
-import { Renderer } from './render.js?v=20261213z3b';
-import { Net } from './net.js?v=20261213z3b';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z3b';
+import { CharacterSprite } from './sprite.js?v=20261213z5b';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z5b';
+import { Renderer } from './render.js?v=20261213z5b';
+import { Net } from './net.js?v=20261213z5b';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z5b';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -181,7 +181,7 @@ function viewFromMatch(m) {
     cd: m.countdown,
     players: m.players.map((p) => ({
       x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, f: p.facing,
-      og: p.onGround, inv: p.hurtTimer > 0 ? 1 : 0, k: p.kick, d: p.dead, st: p.animState, dm: p.dummy ? 1 : 0,
+      og: p.onGround, inv: p.hurtTimer > 0 ? 1 : 0, k: p.kick, d: p.dead, st: p.animState, dm: p.dummy ? 1 : 0, drn: p.drs || 0,
       e: Math.round(p.abilityCd * 10) / 10, lk: p.lockT || 0, la: p.lockAnim || 0,
       qk: p.qLockT || 0, qa: p.qLockAnim || 0,
       qc: Math.round(p.qCharges || 0), qd: Math.round((p.qCd || 0) * 10) / 10,
@@ -191,6 +191,7 @@ function viewFromMatch(m) {
       fzc: Math.round(p.fzCrit || 0), mr: Math.round(p.magR || 0),
     })),
     bullets: m.bullets.map((b) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt, Math.round(b.sz || 0)]),
+    drones: (m.drones || []).map((d) => ({ x: d.x, y: d.y, ow: d.ow, f: m.players[d.ow] ? m.players[d.ow].facing : 1 })),
   };
 }
 
@@ -202,7 +203,7 @@ function viewFromSnap(s) {
     cd: s.cd,
     players: s.p.map((p) => ({
       x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, f: p.f,
-      og: p.og === 1, inv: p.inv === 1, k: p.k, d: p.d === 1, st: p.st, dm: p.dm || 0,
+      og: p.og === 1, inv: p.inv === 1, k: p.k, d: p.d === 1, st: p.st, dm: p.dm || 0, drn: p.drn || 0,
       e: p.e || 0, lk: p.lk || 0, la: p.la || 0, qk: p.qk || 0, qa: p.qa || 0, qc: p.qc || 0, qd: p.qd || 0,
       ds: p.ds || 0,
       fz: p.fz || 0, fzn: p.fzn || 0, en: p.en || 0,
@@ -210,13 +211,14 @@ function viewFromSnap(s) {
       fzc: p.fzc || 0, mr: p.mr || 0,
     })),
     bullets: s.b || [],
+    drones: (s.dr || []).map((d) => ({ x: d[0], y: d[1], ow: d[2], f: d[3] })),
   };
 }
 
 function lerpView(a, b, t) {
   const out = {
     phase: b.phase, round: b.round, scores: b.scores, cd: b.cd,
-    players: [], bullets: b.bullets,
+    players: [], bullets: b.bullets, drones: b.drones || [],
   };
   for (let i = 0; i < 2; i++) {
     const pa = a.players[i], pb = b.players[i];
@@ -224,7 +226,7 @@ function lerpView(a, b, t) {
       x: pa.x + (pb.x - pa.x) * t,
       y: pa.y + (pb.y - pa.y) * t,
       vx: pb.vx, vy: pb.vy, hp: pb.hp, f: pb.f,
-      og: pb.og, inv: pb.inv, k: pb.k, d: pb.d, st: pb.st, dm: pb.dm || 0,
+      og: pb.og, inv: pb.inv, k: pb.k, d: pb.d, st: pb.st, dm: pb.dm || 0, drn: pb.drn || 0,
       e: pb.e || 0, lk: pb.lk || 0, la: pb.la || 0, qk: pb.qk || 0, qa: pb.qa || 0, qc: pb.qc || 0, qd: pb.qd || 0,
       ds: pb.ds || 0,
       fz: pb.fz || 0, fzn: pb.fzn || 0, en: pb.en || 0,
@@ -316,7 +318,7 @@ function update(dt, now) {
       const me = myView && myView.players[bi];
       if (w && w.ult && me) {
         qB.style.display = '';
-        if (w.ult.kind === 'nova' || w.ult.kind === 'selfblast' || w.ult.kind === 'spruceQ' || w.ult.kind === 'starmeteor') {
+        if (w.ult.kind === 'nova' || w.ult.kind === 'selfblast' || w.ult.kind === 'spruceQ' || w.ult.kind === 'starmeteor' || w.ult.kind === 'dronstate') {
           // 冷却制Q（樱桃新星15秒 / 毁灭菇自爆15秒 / 永冻霜叶20秒 / 杨桃流星20秒）：显示剩余秒数
           const cd = Math.max(0, me.qd || 0);
           const ready = cd <= 0.05;
@@ -675,11 +677,6 @@ function openCpuPick() {
   rnd.textContent = '随机对手';
   rnd.onclick = () => showCpuDiff(Math.floor(Math.random() * CHARACTERS.length));
   row.appendChild(rnd);
-  const dummyBtn = document.createElement('button');
-  dummyBtn.className = 'char-tab';
-  dummyBtn.textContent = '木桩（无限血）';
-  dummyBtn.onclick = () => startDummy(); // 木桩模式：无需选难度，直接开始
-  row.appendChild(dummyBtn);
   $('cpu-tabs').style.display = '';
   $('cpu-diff').style.display = 'none';
   show('cpu-pick');
@@ -961,6 +958,8 @@ async function boot() {
   state.renderer.setBulletImage(await loadImage('/assets/ref/starbullet.png'), 7); // 究极杨桃星弹
   state.renderer.setBulletImage(await loadImage('/assets/ref/starmeteor.png'), 8); // 杨桃流星（750px自转）
   state.renderer.dummyImg = await loadImage('/assets/ref/dummy.png'); // 木桩·僵尸火红莲立绘
+  state.renderer.setBulletImage(await loadImage('/assets/ref/cattail-bullet.png'), 9); // 魔法猫尾草尖刺子弹
+  state.renderer.droneImg = await loadImage('/assets/ref/cattail-fly.png'); // 僚机贴图
   state.renderer.setDoomBlastImage(await loadImage('/assets/fx/doom_blast.png')); // [毁灭菇爆炸]特效图（紫云高350px）
   state.renderer.lockImg = await loadImage('/assets/ref/crosshair.png'); // 狙击锁定准心
   state.renderer.heartImg = await loadImage('/assets/ref/accurate_heart.png'); // Q大招准心

@@ -1,5 +1,5 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
-import { ARENA, PLATFORMS } from './sim.js?v=20261213z3b';
+import { ARENA, PLATFORMS } from './sim.js?v=20261213z5b';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
 const VIEW_W = 1600;
@@ -188,6 +188,13 @@ export class Renderer {
         if (p.dummy || p.dm === 1) this.drawDummy(ctx, p); // 木桩模式：僵尸火红莲立绘
         continue;
       }
+      if ((p.drn || 0) > 0) { // 猫尾草Q特殊状态：淡青光环
+        const pulse = 0.16 + 0.07 * Math.sin(performance.now() / 90);
+        ctx.fillStyle = `rgba(140,230,225,${pulse.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y - 34.75, 46, 0, Math.PI * 2);
+        ctx.fill();
+      }
       if ((p.ds || 0) > 0) { // 毁灭菇特殊状态：淡紫光环
         const pulse = 0.16 + 0.07 * Math.sin(performance.now() / 90); // 呼吸明暗
         ctx.fillStyle = `rgba(190,140,230,${pulse.toFixed(3)})`;
@@ -313,6 +320,7 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
 
+    this.drawDrones(ctx, state);
     this.drawEnemyIndicator(ctx, state, localIndex);
 
     if (state.phase === 'countdown') this.drawCountdown(ctx, state);
@@ -431,6 +439,32 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** 僚机（魔法猫尾草E/Q）：白色球体猫头漂浮于主人侧前方，随主人朝向翻转 */
+  drawDrones(ctx, state) {
+    if (!state.drones || !state.drones.length) return;
+    for (const d of state.drones) {
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      if ((d.f || 1) < 0) ctx.scale(-1, 1);
+      if (this.droneImg) {
+        const S = 62;
+        const bob = Math.sin(performance.now() / 180 + d.x * 0.01) * 3; // 轻微浮动
+        ctx.drawImage(this.droneImg, -S / 2, -S / 2 + bob, S, S * (this.droneImg.height / this.droneImg.width));
+      } else {
+        ctx.fillStyle = '#e8e2ea';
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#7ee29a';
+        ctx.beginPath();
+        ctx.arc(-8, -4, 5, 0, Math.PI * 2);
+        ctx.arc(4, -2, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
   /** 木桩：僵尸火红莲立绘+光环；不移动不攻击，受击闪红反馈 */
   drawDummy(ctx, p) {
     const cx = p.x, cy = p.y - 34.75;
@@ -470,7 +504,7 @@ export class Renderer {
     if (img) {
       // 大毁灭子弹200%（普攻大毁灭弹）；E毁灭菇弹经 sz 覆盖为普通子弹300%；樱桃弹150%、强化E巨型樱桃200%，普通弹24.5
       // 星弹（bt7）按sz绘制36.75；流星（bt8）sz=750并自转
-      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : bt === 6 || bt === 7 ? 36.75 : 24.5);
+      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : bt === 6 || bt === 7 ? 36.75 : bt === 9 ? 34 : 24.5);
       ctx.save();
       ctx.translate(x, y);
       if (bt === 6) {
@@ -479,6 +513,10 @@ export class Renderer {
       } else if (bt === 8) {
         // 杨桃流星：落地前持续旋转
         ctx.rotate(this.meteorSpin);
+      } else if (bt === 9) {
+        // 魔法猫尾草尖刺：原图斜向右上约45°，顺时针转平后随弹道方向对齐（追踪拐弯时贴图跟随）
+        ctx.rotate(ang + 0.75);
+        if (Math.cos(ang) < 0) ctx.scale(1, -1);
       } else {
         ctx.rotate(ang);
         if (Math.cos(ang) < 0) ctx.scale(1, -1); // 向左飞时保持贴图正立

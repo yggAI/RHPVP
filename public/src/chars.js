@@ -105,6 +105,26 @@ export const CHARACTERS = [
       { id: 'royal', name: '皮肤', file: '/assets/ref/ultimatestar1.png' },
     ],
   },
+  {
+    id: 'magiccattail',
+    name: '魔法猫尾草',
+    subtitle: 'MAGIC CATTAIL',
+    weapon: {
+      type: 'burst', count: 2, dmg: 160, cooldown: 1.5, interval: 0.15, bullet: 'cattail', track: true, // 普攻：两连发追踪子弹（间隔0.15秒，每发160）
+      ai: { prefDist: 300, prefRange: 100 },
+      ability: { kind: 'drone', cooldown: 10, startCd: 10 }, // E：召唤僚机（头顶200像素降落，随后每0.15秒水平齐射一列3发，持续6秒）
+      ult: { kind: 'dronstate', cooldown: 15, startCd: 15, stateDur: 6, hitsPer: 4 }, // Q：特殊状态6秒，每命中4次召唤一架僚机
+    },
+    codex: {
+      attack: '猫尾连射：每 1.5 秒发射两发猫尾尖刺子弹（间隔 0.15 秒，每发 160 伤害），子弹类型为【追踪子弹】：若自身半径 150 像素范围内有敌人则追踪敌人攻击。长按普攻键可自动连续连射。',
+      ability: '魔法僚机（E）：冷却 10 秒（开局即进入 10 秒冷却），从自身头顶上方 200 像素处召唤一架僚机降落到自身高度并跟随，持续 6 秒。僚机每 0.15 秒沿水平方向发射一列三个猫尾尖刺子弹（每发 160 伤害，弹速为普通子弹的 150%），方向为当前移动趋势偏向的方向；无移动趋势时按鼠标位置偏向。',
+      ult: '魔力共鸣（Q）：冷却 15 秒（开局即进入 15 秒冷却），进入 6 秒特殊状态（淡青光环）：期间任何攻击每命中敌人 4 次，召唤一架 E 技能同款僚机（同样持续 6 秒）。',
+    },
+    skins: [
+      { id: 'classic', name: '经典', file: '/assets/ref/cattail.png' },
+      { id: 'golden', name: '皮肤', file: '/assets/ref/cattail1.png' },
+    ],
+  },
 ];
 
 export function loadImage(src) {
