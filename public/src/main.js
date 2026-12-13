@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213c';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213c';
-import { Renderer } from './render.js?v=20261213c';
-import { Net } from './net.js?v=20261213c';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213c';
+import { CharacterSprite } from './sprite.js?v=20261213d';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213d';
+import { Renderer } from './render.js?v=20261213d';
+import { Net } from './net.js?v=20261213d';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213d';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };

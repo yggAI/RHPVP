@@ -49,13 +49,13 @@ export const CHARACTERS = [
     name: '狙击豌豆射手',
     subtitle: 'SNIPER PEA',
     weapon: {
-      type: 'auto', dmg: 1000, cooldown: 3, speed: 2940, bullet: 'snipe', life: 2.2, // 普攻3秒一发（弹速为基准300%），朝鼠标方向，伤害1000
+      type: 'auto', dmg: 1000, cooldown: 3, speed: 3920, bullet: 'snipe', life: 2.2, // 普攻3秒一发（弹速为普通子弹的400%=3920），朝鼠标方向，伤害1000
       ai: { prefDist: 460, prefRange: 120 }, // AI理想距离：实时在460±120内平滑漂移
       ability: { kind: 'lock', dmg: 1000, delay: 1, cooldown: 10, startCd: 10 }, // E狙击锁定：追踪准心1秒后结算1000伤害，冷却10秒；开局即进入10秒冷却
       ult: { dmgPerCharge: 2500, offset: -1000, minCharges: 3, delay: 1 }, // Q大招：消耗全部充能，accurate_heart准心锁定后结算 层数*2500-1000，无冷却
     },
     codex: {
-      attack: '狙击：每 3 秒发射一发高速豌豆弹，直指鼠标方向（伤害 1000，弹速为普通子弹的 300%，弹道存活 2.2 秒），超远距离精确点名。命中积攒 1 点 Q 充能。',
+      attack: '狙击：每 3 秒发射一发高速豌豆弹，直指鼠标方向（伤害 1000，弹速为普通子弹的 400%，弹道存活 2.2 秒），超远距离精确点名。命中积攒 1 点 Q 充能。',
       ability: '狙击锁定（E）：锁定敌人结算 1000 伤害（必中），冷却 10 秒，开局即进入 10 秒冷却。命中积攒 1 点 Q 充能。',
       ult: '毁灭狙击（Q）：充能大于 2 点时可释放，消耗全部充能锁定敌人并结算（充能层数 × 2500 − 1000）点伤害，无冷却。3 层 6500、4 层 9000、5 层 11500。',
     },
