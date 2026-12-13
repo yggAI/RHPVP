@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213u';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213u';
-import { Renderer } from './render.js?v=20261213u';
-import { Net } from './net.js?v=20261213u';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213u';
+import { CharacterSprite } from './sprite.js?v=20261213w';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213w';
+import { Renderer } from './render.js?v=20261213w';
+import { Net } from './net.js?v=20261213w';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213w';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -178,7 +178,7 @@ function viewFromMatch(m) {
     cd: m.countdown,
     players: m.players.map((p) => ({
       x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, f: p.facing,
-      og: p.onGround, inv: p.hurtTimer > 0 ? 1 : 0, k: p.kick, d: p.dead, st: p.animState,
+      og: p.onGround, inv: p.hurtTimer > 0 ? 1 : 0, k: p.kick, d: p.dead, st: p.animState, dm: p.dummy ? 1 : 0,
       e: Math.round(p.abilityCd * 10) / 10, lk: p.lockT || 0, la: p.lockAnim || 0,
       qk: p.qLockT || 0, qa: p.qLockAnim || 0,
       qc: Math.round(p.qCharges || 0), qd: Math.round((p.qCd || 0) * 10) / 10,
@@ -199,7 +199,7 @@ function viewFromSnap(s) {
     cd: s.cd,
     players: s.p.map((p) => ({
       x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, f: p.f,
-      og: p.og === 1, inv: p.inv === 1, k: p.k, d: p.d === 1, st: p.st,
+      og: p.og === 1, inv: p.inv === 1, k: p.k, d: p.d === 1, st: p.st, dm: p.dm || 0,
       e: p.e || 0, lk: p.lk || 0, la: p.la || 0, qk: p.qk || 0, qa: p.qa || 0, qc: p.qc || 0, qd: p.qd || 0,
       ds: p.ds || 0,
       fz: p.fz || 0, fzn: p.fzn || 0, en: p.en || 0,
@@ -221,7 +221,7 @@ function lerpView(a, b, t) {
       x: pa.x + (pb.x - pa.x) * t,
       y: pa.y + (pb.y - pa.y) * t,
       vx: pb.vx, vy: pb.vy, hp: pb.hp, f: pb.f,
-      og: pb.og, inv: pb.inv, k: pb.k, d: pb.d, st: pb.st,
+      og: pb.og, inv: pb.inv, k: pb.k, d: pb.d, st: pb.st, dm: pb.dm || 0,
       e: pb.e || 0, lk: pb.lk || 0, la: pb.la || 0, qk: pb.qk || 0, qa: pb.qa || 0, qc: pb.qc || 0, qd: pb.qd || 0,
       ds: pb.ds || 0,
       fz: pb.fz || 0, fzn: pb.fzn || 0, en: pb.en || 0,
@@ -285,6 +285,25 @@ function update(dt, now) {
       eB.style.color = my.e > 0 ? '#5a6678' : '#ffd27a';
     } else eB.style.display = 'none';
 
+    // 木桩模式：30秒滚动窗口伤害统计（平均/最大/最后）
+    const dS = $('dummy-stats');
+    if (dS) {
+      if (state.mode === 'dummy' && state.match) {
+        const now = state.match.time || 0;
+        const winStart = Math.max(0, now - 30);
+        const hits = (state.match.dummyHits || []).filter((h) => h.t >= winStart);
+        const total = hits.reduce((acc, h) => acc + h.dmg, 0);
+        const dur = Math.max(1, now - winStart);
+        const mx = hits.reduce((acc, h) => Math.max(acc, h.dmg), 0);
+        const last = hits.length ? hits[hits.length - 1].dmg : 0;
+        dS.style.display = '';
+        dS.innerHTML = `<div class="ds-title">木桩 · 30秒统计</div>` +
+          `<div>平均伤害 <b>${(total / dur).toFixed(1)}</b>/s</div>` +
+          `<div>最大伤害 <b>${mx}</b></div>` +
+          `<div>最后一次 <b>${last}</b></div>`;
+      } else dS.style.display = 'none';
+    }
+
     // Q大招徽标：显示当前充能层数，>2点（即可释放）时高亮
     const qB = $('q-badge');
     if (qB) {
@@ -333,6 +352,18 @@ function update(dt, now) {
       handlePhaseChange();
     }
     state.acc = Math.min(state.acc, DT); // 机器过慢时丢弃积压，避免恢复后快进
+  } else if (state.mode === 'dummy') {
+    // 木桩模式：敌人无输入（不移动不攻击），本地统计伤害
+    state.acc += dt;
+    let steps = 0;
+    while (state.acc >= DT && steps < 15) {
+      stepMatch(m, [input.get(), {}]);
+      if (m.fx.length) state.renderer.addFx(m.fx.map((f) => [f.t, f.x, f.y, f.dir || 0]));
+      state.acc -= DT;
+      steps++;
+      handlePhaseChange();
+    }
+    state.acc = Math.min(state.acc, DT);
   } else if (state.mode === 'practice') {
     state.acc += dt;
     let steps = 0;
@@ -563,8 +594,8 @@ function renderCharPicker() {
 
 function applyRoster(hostChar, hostSkin, guestChar, guestSkin) {
   const a = characterAt(hostChar, hostSkin);
-  const b = characterAt(guestChar, guestSkin);
-  state.sprites = [new CharacterSprite(a.skin.img), new CharacterSprite(b.skin.img)];
+  const b = guestChar === -1 ? null : characterAt(guestChar, guestSkin); // 木桩：无角色精灵（渲染层画立绘）
+  state.sprites = [new CharacterSprite(a.skin.img), b ? new CharacterSprite(b.skin.img) : null];
 }
 
 function startMessage(net) {
@@ -580,13 +611,14 @@ function startMessage(net) {
 }
 
 function weaponsFor(charA, charB) {
-  return [CHARACTERS[charA]?.weapon, CHARACTERS[charB]?.weapon];
+  const wb = charB === -1 ? { type: 'none' } : CHARACTERS[charB]?.weapon; // 木桩：无武器
+  return [CHARACTERS[charA]?.weapon, wb];
 }
 
-function startGame(hostChar, hostSkin, guestChar, guestSkin) {
+function startGame(hostChar, hostSkin, guestChar, guestSkin, opts) {
   applyRoster(hostChar, hostSkin, guestChar, guestSkin);
   state.weapons = weaponsFor(hostChar, guestChar);
-  state.match = createMatch(Date.now() & 0xffff, state.weapons);
+  state.match = createMatch(Date.now() & 0xffff, state.weapons, opts);
   state.finished = false;
   state.acc = 0;
   state.snaps = [];
@@ -736,6 +768,18 @@ function startPractice(cpuChar, cpuDiff) {
   $('ping-badge').textContent = '-- ms';
   startGame(selection.char, selection.skin, cpuChar, cpuSkin);
   state.match.cpuDiff = cpuDiff; // AI难度：normal=瞄准带±15°随机偏移，hard=精确瞄准
+}
+
+/* ---------------- 木桩模式 ---------------- */
+function startDummy() {
+  show('menu');
+  state.mode = 'dummy';
+  state.localIndex = 0;
+  $('name-p1').textContent = 'YOU';
+  $('name-p2').textContent = '木桩·僵尸火红莲（无限血）';
+  $('room-badge').textContent = 'DUMMY';
+  $('ping-badge').textContent = '-- ms';
+  startGame(selection.char, selection.skin, -1, 0, { dummy: true });
 }
 
 /* ---------------- online ---------------- */
@@ -898,6 +942,7 @@ async function boot() {
   state.renderer.setBulletImage(await loadImage('/assets/ref/sprucebullet.png'), 6); // 究极杉叶子弹（自转）
   state.renderer.setBulletImage(await loadImage('/assets/ref/starbullet.png'), 7); // 究极杨桃星弹
   state.renderer.setBulletImage(await loadImage('/assets/ref/starmeteor.png'), 8); // 杨桃流星（750px自转）
+  state.renderer.dummyImg = await loadImage('/assets/ref/dummy.png'); // 木桩·僵尸火红莲立绘
   state.renderer.setDoomBlastImage(await loadImage('/assets/fx/doom_blast.png')); // [毁灭菇爆炸]特效图（紫云高350px）
   state.renderer.lockImg = await loadImage('/assets/ref/crosshair.png'); // 狙击锁定准心
   state.renderer.heartImg = await loadImage('/assets/ref/accurate_heart.png'); // Q大招准心
@@ -917,6 +962,7 @@ async function boot() {
     }
   });
   $('btn-practice').addEventListener('click', openCpuPick);
+  $('btn-dummy').addEventListener('click', startDummy);
   $('btn-cricket').addEventListener('click', openCricketPick);
   // 斗蛐蛐镜头控制：跟随CPU1 / 跟随CPU2 / 自由移动（WASD）
   document.querySelectorAll('#cam-ctrl button').forEach((b) => {
@@ -953,6 +999,7 @@ async function boot() {
     if (state.mode === 'host') { resetForRematch(); state.net.send(startMessage(state.net)); }
     else if (state.mode === 'guest') { state.net.send({ t: 'rematch' }); toast('等待房主开始…'); }
     else if (state.mode === 'practice') { resetForRematch(); }
+    else if (state.mode === 'dummy') { startDummy(); }
     else if (state.mode === 'cricket' && state.cricketCfg) { startCricket(); }
   });
 }

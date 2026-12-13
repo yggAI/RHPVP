@@ -1,5 +1,5 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
-import { ARENA, PLATFORMS } from './sim.js?v=20261213u';
+import { ARENA, PLATFORMS } from './sim.js?v=20261213w';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
 const VIEW_W = 1600;
@@ -184,7 +184,10 @@ export class Renderer {
     const order = state.players.map((p, i) => ({ p, i })).sort((a, b) => a.p.y - b.p.y);
     for (const { p, i } of order) {
       const spr = sprites[i];
-      if (!spr) continue;
+      if (!spr) {
+        if (p.dummy || p.dm === 1) this.drawDummy(ctx, p); // 木桩模式：僵尸火红莲立绘
+        continue;
+      }
       if ((p.ds || 0) > 0) { // 毁灭菇特殊状态：淡紫光环
         const pulse = 0.16 + 0.07 * Math.sin(performance.now() / 90); // 呼吸明暗
         ctx.fillStyle = `rgba(190,140,230,${pulse.toFixed(3)})`;
@@ -425,6 +428,39 @@ export class Renderer {
     ctx.moveTo(15, 0); ctx.lineTo(-10, -10); ctx.lineTo(-10, 10);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
+  }
+
+  /** 木桩：僵尸火红莲立绘+光环；不移动不攻击，受击闪红反馈 */
+  drawDummy(ctx, p) {
+    const cx = p.x, cy = p.y - 34.75;
+    ctx.save();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(16,20,26,0.85)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 39.75, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,140,140,0.9)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 39.75, 0, Math.PI * 2);
+    ctx.stroke();
+    const S = 96;
+    if (this.dummyImg) ctx.drawImage(this.dummyImg, cx - S / 2, cy - S / 2, S, S);
+    else {
+      ctx.fillStyle = '#3a4250';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (p.inv > 0) {
+      ctx.globalAlpha = 0.4;
+      ctx.fillStyle = '#ff5566';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 40, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     ctx.restore();
   }
 

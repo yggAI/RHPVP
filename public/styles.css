@@ -500,3 +500,31 @@ canvas#game {
 .codex-item .codex-hp {
   color: #8fd08f;
 }
+
+/* 木桩模式：30秒伤害统计面板（右上角） */
+#dummy-stats {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 10px 14px;
+  background: rgba(12, 16, 22, 0.82);
+  border: 1px solid rgba(255, 140, 140, 0.45);
+  border-radius: 10px;
+  color: #cfd6e0;
+  font-size: 13px;
+  line-height: 1.75;
+  pointer-events: none;
+  z-index: 5;
+  min-width: 168px;
+}
+#dummy-stats .ds-title {
+  color: #ff8a9a;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 1px;
+  margin-bottom: 2px;
+}
+#dummy-stats b {
+  color: #ffd27a;
+  font-size: 15px;
+}

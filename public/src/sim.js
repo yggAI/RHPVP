@@ -66,7 +66,7 @@ export const PLATFORMS = [
   { x: 1450, y: 910, w: 300, h: 24, solid: false },
 ];
 
-export function createMatch(seed = 1, weapons) {
+export function createMatch(seed = 1, weapons, opts = {}) {
   const rnd = mulberry32(seed);
   const m = {
     seed,
@@ -99,7 +99,14 @@ export function createMatch(seed = 1, weapons) {
     fx: [],
     rnd,
     countdown: 3,
+    time: 0, // 战斗阶段累计时长（木桩30秒统计窗口用）
   };
+  // 木桩模式：玩家2为僵尸火红莲木桩——不移动、不攻击、血量无限
+  if (opts && opts.dummy) {
+    m.dummyMode = true;
+    m.dummyHits = []; // 每次对木桩造成伤害的记录 {t, dmg}
+    m.players[1].dummy = true;
+  }
   // 开局冷却：E与Q各带与其冷却相等的startCd（狙击E 10s、樱桃E 6.5s、樱桃Q新星15s）；首回合直接生效
   applyStartCd(m);
   return m;
@@ -204,6 +211,7 @@ export function stepMatch(m, inputs) {
   }
 
   if (m.phase === 'fight' || m.phase === 'countdown' || m.phase === 'roundEnd') {
+    if (m.phase === 'fight') m.time += DT;
     for (let i = 0; i < 2; i++) {
       const p = m.players[i];
       const inp = m.phase === 'fight' ? inputs[i] : { left: false, right: false, jump: false, shoot: false };
@@ -211,6 +219,7 @@ export function stepMatch(m, inputs) {
     }
     stepBullets(m);
     checkRoundEnd(m);
+    if (m.dummyMode) m.players[1].hp = MAX_HP; // 木桩无限血：每帧回满（受击仍有闪白反馈）
   }
 }
 
@@ -516,6 +525,7 @@ function stepPlayer(m, p, inp) {
           const foe = m.players[1 - p.i];
           if (!foe.dead) {
             foe.hp = Math.max(0, foe.hp - (ab.dmg || 1000));
+            recordDummy(m, foe, ab.dmg || 1000);
             foe.hurtTimer = 0.22;
             p.qCharges++; // E命中积攒1点Q充能
             m.fx.push({ t: 'lockhit', x: foe.x, y: foe.y - 34.75, dir: 0 });
@@ -687,6 +697,7 @@ function stepPlayer(m, p, inp) {
         const foe = m.players[1 - p.i];
         if (foe && !foe.dead && p.qDmg > 0) {
           foe.hp = Math.max(0, foe.hp - p.qDmg);
+          recordDummy(m, foe, p.qDmg);
           foe.hurtTimer = 0.22;
           m.fx.push({ t: 'lockhit', x: foe.x, y: foe.y - 34.75, dir: 0 });
           m.fx.push({ t: 'lockbig', x: foe.x, y: foe.y - 34.75, dir: 0 });
@@ -711,6 +722,7 @@ function stepPlayer(m, p, inp) {
         const mr = p.magR || 400;
         if (dx * dx + dy * dy <= mr * mr) {
           foe2.hp = Math.max(0, foe2.hp - 60);
+          recordDummy(m, foe2, 60);
           foe2.hurtTimer = 0.12;
           m.fx.push({ t: 'magtick', x: foe2.x, y: foe2.y - 34.75, dir: 0 });
         }
@@ -722,6 +734,14 @@ function stepPlayer(m, p, inp) {
   p.animState = !p.onGround ? (p.vy < 0 ? 'jump' : 'fall') : Math.abs(p.vx) > 40 ? 'run' : 'idle';
   p.lastInp = { mx: inp.mx, my: inp.my }; // 星弹0.3秒后按当前鼠标方向转向
   p.prev = { ...inp };
+}
+
+/** 木桩模式：记录一次对木桩造成的伤害（30秒滚动窗口统计用） */
+function recordDummy(m, target, dmg) {
+  if (m.dummyHits && target && target.dummy && dmg > 0) {
+    m.dummyHits.push({ t: m.time || 0, dmg });
+    if (m.dummyHits.length > 6000) m.dummyHits = m.dummyHits.filter((h) => h.t >= (m.time || 0) - 31);
+  }
 }
 
 function stepBullets(m) {
@@ -799,6 +819,7 @@ function stepBullets(m) {
         if (ddx * ddx + ddy * ddy <= cr * cr && b.tickT <= 0) {
           b.tickT += b.tick; // 余量累加：抵消DT浮点漂移，保证精确每0.1秒一跳
           foe.hp = Math.max(0, foe.hp - b.dmg);
+          recordDummy(m, foe, b.dmg);
           foe.hurtTimer = 0.12;
           foe.fz = (foe.fz || 0) + (b.freezeAdd || 5); // 每0.1秒+5冻结值
           if (foe.fz > (foe.fzCrit || 500) && foe.fzT <= 0) {
@@ -835,17 +856,17 @@ function stepBullets(m) {
             if (b.shell) {
               // 毁灭菇弹：命中造成1800伤害（同普通命中：击退+受击闪白），并触发[毁灭菇爆炸]
               p.hp = Math.max(0, p.hp - b.dmg);
+              recordDummy(m, p, b.dmg);
               p.hurtTimer = 0.22;
-              p.vx += Math.sign(b.vx) * 60;
-              p.vy = Math.min(p.vy, -140);
+              if (!p.dummy) { p.vx += Math.sign(b.vx) * 60; p.vy = Math.min(p.vy, -140); } // 木桩不移动：免击退
               m.fx.push({ t: 'hit', x: b.x, y: b.y, dir: Math.sign(b.vx) });
               doomBlast(m, b.x, b.y, b.owner);
               b.shell = false;
             } else {
               p.hp = Math.max(0, p.hp - b.dmg);
+              recordDummy(m, p, b.dmg);
               p.hurtTimer = 0.22;
-              p.vx += Math.sign(b.vx) * 60;
-              p.vy = Math.min(p.vy, -140);
+              if (!p.dummy) { p.vx += Math.sign(b.vx) * 60; p.vy = Math.min(p.vy, -140); } // 木桩不移动：免击退
               const owner = m.players[b.owner];
               if (owner && owner.qCharges !== undefined) owner.qCharges++; // 普攻命中积攒1点Q充能（无上限）
               m.fx.push({ t: 'hit', x: b.x, y: b.y, dir: Math.sign(b.vx) });
@@ -874,6 +895,7 @@ function doomBlast(m, x, y, owner) {
     const dx = x - cx, dy = y - cy;
     if (dx * dx + dy * dy <= R * R) {
       p.hp = Math.max(0, p.hp - DMG);
+      recordDummy(m, p, DMG);
       p.hurtTimer = 0.22;
       m.fx.push({ t: 'hit', x: p.x, y: p.y - 34.75, dir: Math.sign(p.x - x) || 0 });
     }
@@ -890,6 +912,7 @@ function starMeteorBlast(m, x, y, owner, b) {
     const dx = x - cx, dy = y - cy;
     if (dx * dx + dy * dy <= b.blastR * b.blastR) {
       p.hp = Math.max(0, p.hp - b.blastDmg);
+      recordDummy(m, p, b.blastDmg);
       p.hurtTimer = 0.22;
       m.fx.push({ t: 'hit', x: p.x, y: p.y - 34.75, dir: Math.sign(p.x - x) || 0 });
     }
@@ -914,8 +937,10 @@ function starMeteorBlast(m, x, y, owner, b) {
 function checkRoundEnd(m) {
   if (m.phase !== 'fight') return;
   const [a, b] = m.players;
-  if (a.hp <= 0 || b.hp <= 0) {
-    const winner = a.hp <= 0 && b.hp <= 0 ? (a.hp === b.hp ? -1 : (a.hp > b.hp ? 0 : 1)) : (a.hp <= 0 ? 1 : 0);
+  const aDown = (a.hp <= 0 || a.dead) && !a.dummy; // 木桩无限血：永不判定倒下
+  const bDown = (b.hp <= 0 || b.dead) && !b.dummy;
+  if (aDown || bDown) {
+    const winner = aDown && bDown ? (a.hp === b.hp ? -1 : (a.hp > b.hp ? 0 : 1)) : (aDown ? 1 : 0);
     if (winner >= 0) {
       m.scores[winner]++;
       m.winner = winner;
@@ -954,6 +979,7 @@ export function snapshot(m) {
       fzc: Math.round(p.fzCrit || 0), // 冻结临界
       mr: Math.round(p.magR || 0), // 磁场半径
       d: p.dead ? 1 : 0, st: p.animState,
+      dm: p.dummy ? 1 : 0, // 木桩标记
     })),
     b: m.bullets.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.vx), Math.round(b.vy), b.owner, b.bt, Math.round(b.sz || 0)]),
     fx: m.fx.map((f) => [f.t, Math.round(f.x), Math.round(f.y), f.dir || 0]),
