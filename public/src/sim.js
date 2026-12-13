@@ -791,26 +791,30 @@ function summonDrone(m, p, life) {
   m.fx.push({ t: 'muzzle', x: p.x, y: p.y - 34.75 - 160, dir: 0 });
 }
 
-/** 僚机一轮齐射：水平一列3发（列内垂直间距26px），弹速150%，伤害160，方向按主人移动趋势/鼠标偏向 */
+/** 僚机一轮齐射：向主人鼠标指针方向发射一列三个（垂直于弹道方向排列，间距26px），可斜向；弹速150%，伤害160 */
 function fireDroneColumn(m, d, ow) {
   const li = ow.lastInp || {};
-  let dir;
-  if (li.right && !li.left) dir = 1;                            // 移动趋势偏向右
-  else if (li.left && !li.right) dir = -1;                      // 移动趋势偏向左
-  else if (Number.isFinite(li.mx)) dir = li.mx >= ow.x ? 1 : -1; // 无趋势：鼠标偏向（AI的mx为预测敌位，同样适用）
-  else dir = ow.facing || 1;
-  d.dir = dir; // 同步僚机攻击方向（贴图朝向/悬停侧随之更新）
-  const sp = BULLET_SPEED * 1.5; // 普通子弹速度150%
+  let ux, uy; // 单位弹道方向
+  if (Number.isFinite(li.mx) && Number.isFinite(li.my)) {
+    const dx = li.mx - d.x, dy = li.my - d.y;
+    const len = Math.hypot(dx, dy) || 1;
+    ux = dx / len; uy = dy / len;                 // 指向鼠标指针（AI的mx为预测敌位，同样适用）
+  } else {
+    ux = ow.facing || 1; uy = 0;                  // 无鼠标输入时水平朝向兜底
+  }
+  d.dir = Math.sign(ux) || d.dir || 1;            // 僚机贴图朝向/悬停侧随攻击方向（取横向分量）
+  const sp = BULLET_SPEED * 1.5;                  // 普通子弹速度150%
   const bt = Math.max(0, BULLET_TYPES.indexOf('cattail'));
+  const px = -uy, py = ux;                        // 垂直于弹道方向的排列轴（保持"一列三个"）
   for (let k = -1; k <= 1; k++) {
     m.bullets.push({
-      x: d.x, y: d.y + k * 26,
-      vx: dir * sp, vy: 0,
+      x: d.x + px * 26 * k, y: d.y + py * 26 * k,
+      vx: ux * sp, vy: uy * sp,
       owner: d.ow, life: 1.25, dmg: 160, bt, r: 12,
       fromDrone: true, // 僚机子弹：命中不计入Q召唤计数
     });
   }
-  m.fx.push({ t: 'muzzle', x: d.x, y: d.y, dir });
+  m.fx.push({ t: 'muzzle', x: d.x, y: d.y, dir: d.dir });
 }
 
 /** 僚机更新：降落→跟随→每0.15秒水平齐射；主人冻结/死亡时不射击；寿命到消散 */
@@ -833,8 +837,9 @@ function stepDrones(m) {
       d.y += (ty - d.y) * Math.min(1, 8 * DT);
       d.fireT -= DT;
       if (d.fireT <= 0) {
-        if (ow.fzT <= 0) { fireDroneColumn(m, d, ow); d.fireT += 0.15; } // 主人冰冻中封锁新攻击
-        else d.fireT = 0.05;
+        // 僚机是自主单位：主人被完全冰冻时依然攻击（仅主人死亡/僚机寿命到期才停止）
+        fireDroneColumn(m, d, ow);
+        d.fireT += 0.15;
       }
     }
   }
