@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213w';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213w';
-import { Renderer } from './render.js?v=20261213w';
-import { Net } from './net.js?v=20261213w';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213w';
+import { CharacterSprite } from './sprite.js?v=20261213z';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z';
+import { Renderer } from './render.js?v=20261213z';
+import { Net } from './net.js?v=20261213z';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -298,6 +298,7 @@ function update(dt, now) {
         const last = hits.length ? hits[hits.length - 1].dmg : 0;
         dS.style.display = '';
         dS.innerHTML = `<div class="ds-title">木桩 · 30秒统计</div>` +
+          `<div>总伤害 <b>${total}</b></div>` +
           `<div>平均伤害 <b>${(total / dur).toFixed(1)}</b>/s</div>` +
           `<div>最大伤害 <b>${mx}</b></div>` +
           `<div>最后一次 <b>${last}</b></div>`;
@@ -671,6 +672,11 @@ function openCpuPick() {
   rnd.textContent = '随机对手';
   rnd.onclick = () => showCpuDiff(Math.floor(Math.random() * CHARACTERS.length));
   row.appendChild(rnd);
+  const dummyBtn = document.createElement('button');
+  dummyBtn.className = 'char-tab';
+  dummyBtn.textContent = '木桩（无限血）';
+  dummyBtn.onclick = () => startDummy(); // 木桩模式：无需选难度，直接开始
+  row.appendChild(dummyBtn);
   $('cpu-tabs').style.display = '';
   $('cpu-diff').style.display = 'none';
   show('cpu-pick');
@@ -772,14 +778,21 @@ function startPractice(cpuChar, cpuDiff) {
 
 /* ---------------- 木桩模式 ---------------- */
 function startDummy() {
-  show('menu');
-  state.mode = 'dummy';
-  state.localIndex = 0;
-  $('name-p1').textContent = 'YOU';
-  $('name-p2').textContent = '木桩·僵尸火红莲（无限血）';
-  $('room-badge').textContent = 'DUMMY';
-  $('ping-badge').textContent = '-- ms';
-  startGame(selection.char, selection.skin, -1, 0, { dummy: true });
+  try {
+    const back = $('btn-dummy-back');
+    if (back) back.style.display = ''; // 木桩模式：显示返回菜单按钮
+    show('menu');
+    state.mode = 'dummy';
+    state.localIndex = 0;
+    $('name-p1').textContent = 'YOU';
+    $('name-p2').textContent = '木桩·僵尸火红莲（无限血）';
+    $('room-badge').textContent = 'DUMMY';
+    $('ping-badge').textContent = '-- ms';
+    startGame(selection.char, selection.skin, -1, 0, { dummy: true });
+  } catch (err) {
+    console.error('[dummy] 进入失败:', err);
+    toast('进入木桩模式失败：' + (err && err.message ? err.message : err));
+  }
 }
 
 /* ---------------- online ---------------- */
@@ -913,6 +926,8 @@ function resetForRematch() {
 }
 
 function cleanupToMenu() {
+  const back = $('btn-dummy-back');
+  if (back) back.style.display = 'none'; // 返回按钮随对局结束隐藏
   cancelAnimationFrame(state.raf);
   state.net?.leave();
   state.net?.destroy();
@@ -922,7 +937,7 @@ function cleanupToMenu() {
   state.snaps = [];
   const hw = $('hud-wait'); // 房客等待提示随对局结束一并隐藏
   if (hw) hw.style.display = 'none';
-  state.sprites.forEach((s) => { s.roll = 0; s.flash = 0; });
+  state.sprites.forEach((s) => { if (s) { s.roll = 0; s.flash = 0; } }); // 木桩模式精灵槽为null，跳过
   state.renderer.clearIdle(); // 清掉画布上的对局残影
   const cc = $('cam-ctrl'); // 斗蛐蛐视角选择随对局结束一并隐藏，不残留到主菜单
   if (cc) cc.style.display = 'none';
@@ -963,6 +978,7 @@ async function boot() {
   });
   $('btn-practice').addEventListener('click', openCpuPick);
   $('btn-dummy').addEventListener('click', startDummy);
+  $('btn-dummy-back').addEventListener('click', () => { if (state.mode === 'dummy') cleanupToMenu(); });
   $('btn-cricket').addEventListener('click', openCricketPick);
   // 斗蛐蛐镜头控制：跟随CPU1 / 跟随CPU2 / 自由移动（WASD）
   document.querySelectorAll('#cam-ctrl button').forEach((b) => {
