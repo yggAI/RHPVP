@@ -24,7 +24,7 @@ const BULLET_SPEED = 980;
 const RING_R = 34.75; // 植物光环半径（与 sprite.js: TARGET_MAX/2 + RING_PAD 一致）
 export const BULLET_TYPES = ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor'];
 const SPRUCE_TICK_CR = 18;      // 杉叶子弹接触判定半径（贴图36.75的一半）
-const SPRUCE_TRACK_R = 75;      // 追踪子弹索敌半径：自身半径75像素内有敌人则追踪
+const SPRUCE_TRACK_R = 150;     // 追踪子弹索敌半径：自身半径150像素内有敌人则追踪
 const FREEZE_SLOW = 500;        // 冻结值阈值：>500 触发完全冰冻
 const FREEZE_DUR = 3;           // 完全冰冻持续3秒
 const STAR_CR = 12;             // 星弹接触判定半径（贴图30px的一半）
@@ -463,8 +463,8 @@ function stepPlayer(m, p, inp) {
   if (shootPressed) p.shootBuf = 0.12; // absorb click timing jitter
   if (m.phase === 'fight') {
     if (w.type === 'starburst') {
-      // 究极杨桃：每1.5秒一轮五向星扇（按冷却自动连发，与auto相同按住即射）
-      if (inp.shoot && p.shootCd <= 0) {
+      // 究极杨桃：每1.5秒一轮五向星扇（按冷却自动连发，与auto相同按住即射）；完全冰冻中不能攻击
+      if (inp.shoot && p.shootCd <= 0 && !frozen) {
         p.shootCd = w.cooldown;
         fireStarFan(m, p, w);
       }
@@ -475,11 +475,13 @@ function stepPlayer(m, p, inp) {
         p.burstTick--;
         if (p.burstTick <= 0) {
           p.burstTick = ivTicks;
-          p.burstLeft--;
-          fireShot(m, p, w, p.burstLeft === 0, inp); // 每4次普攻的第4次：末发为大毁灭弹
+          if (!frozen) { // 完全冰冻中不能攻击：连发剩余暂停，解冻后继续
+            p.burstLeft--;
+            fireShot(m, p, w, p.burstLeft === 0, inp); // 每4次普攻的第4次：末发为大毁灭弹
+          }
         }
       }
-      if (p.shootBuf > 0 && p.shootCd <= 0 && !(p.doomState > 0)) { // 特殊状态中无法普攻
+      if (p.shootBuf > 0 && p.shootCd <= 0 && !(p.doomState > 0) && !frozen) { // 特殊状态/完全冰冻中无法普攻
         p.shootBuf = 0;
         // 普攻计数：每4次普攻的第4次为"大毁灭连射"（末发大毁灭弹，该发出膛后冷却4.5秒）
         p.atkN = (p.atkN || 0) + 1;
@@ -489,7 +491,7 @@ function stepPlayer(m, p, inp) {
         p.burstTick = ivTicks;
         fireShot(m, p, w, false, inp);
       }
-    } else if (inp.shoot && p.shootCd <= 0) {
+    } else if (inp.shoot && p.shootCd <= 0 && !frozen) { // 完全冰冻中不能攻击
       p.shootCd = w.cooldown;
       fireShot(m, p, w, false, inp);
     }
@@ -499,7 +501,7 @@ function stepPlayer(m, p, inp) {
     if (abilityPressed) p.abilityBuf = 0.12;
     if (ab && ab.kind === 'lock') {
       // E狙击锁定：施放后准心在对手贴图上追踪 delay 秒（期间持续旋转），随后放大缩小消失并结算伤害
-      if (p.abilityBuf > 0 && p.abilityCd <= 0) {
+      if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || 20;
         p.lockT = ab.delay || 1;
@@ -523,7 +525,7 @@ function stepPlayer(m, p, inp) {
       }
     } else if (ab && ab.kind === 'heal') {
       // E寒霜回涌（究极杉叶）：5秒冷却，消耗全部能量，恢复等量血量
-      if (p.abilityBuf > 0 && p.abilityCd <= 0) {
+      if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || 5;
         const amt = Math.floor(p.energy || 0);
@@ -535,7 +537,7 @@ function stepPlayer(m, p, inp) {
       }
     } else if (ab && ab.kind === 'magnetfield') {
       // E杨桃磁场：10秒冷却，自身周围400px磁场持续5秒（随自身移动），敌人在场内每0.1秒受60伤害
-      if (p.abilityBuf > 0 && p.abilityCd <= 0) {
+      if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || 10;
         p.magT = ab.duration || 5;
@@ -544,7 +546,7 @@ function stepPlayer(m, p, inp) {
       }
     } else if (ab && ab.kind === 'blastshell') {
       // E毁灭菇弹：向鼠标方向发射一发大毁灭子弹（本体不造成伤害），命中敌人或弹道消失时于该处触发[毁灭菇爆炸]
-      if (p.abilityBuf > 0 && p.abilityCd <= 0) {
+      if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
         // 特殊状态中E冷却降为2秒，否则7.5秒
         p.abilityCd = (p.doomState > 0 && w.ult && w.ult.kind === 'selfblast') ? (w.ult.eCd || 2) : (ab.cooldown || 7.5);
@@ -566,12 +568,14 @@ function stepPlayer(m, p, inp) {
         p.abilityTick--;
         if (p.abilityTick <= 0) {
           p.abilityTick = ivTicks;
-          p.abilityQueue--;
-          p.aimVec = aimUnit(p, inp); // 每列发射前实时瞄准：E持续瞄向鼠标方向
-          fireAbilityColumn(m, p, ab);
+          if (!frozen) { // 完全冰冻中不能攻击：弹幕剩余列暂停，解冻后继续
+            p.abilityQueue--;
+            p.aimVec = aimUnit(p, inp); // 每列发射前实时瞄准：E持续瞄向鼠标方向
+            fireAbilityColumn(m, p, ab);
+          }
         }
       }
-      if (p.abilityBuf > 0 && p.abilityCd <= 0) {
+      if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || 10;
         p.aimVec = aimUnit(p, inp);
@@ -594,7 +598,7 @@ function stepPlayer(m, p, inp) {
     if (m.phase === 'fight') p.qCd = Math.max(0, (p.qCd || 0) - DT); // 樱桃新星：冷却15秒，战斗阶段才计时（开局startCd冻结至战斗开始）
     if (ult && ult.kind === 'selfblast') {
       // Q毁灭菇自爆：立即在自身处释放[毁灭菇爆炸]，并进入5秒特殊状态（无法普攻、E冷却降为1.5秒）；冷却15秒
-      if (p.qBuf > 0 && p.qCd <= 0) {
+      if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.qBuf = 0;
         p.qCd = ult.cooldown || 17;
         doomBlast(m, p.x, p.y - 34.75, p.i);
@@ -606,7 +610,7 @@ function stepPlayer(m, p, inp) {
       }
     } else if (ult && ult.kind === 'nova') {
       // 樱桃新星：360°均匀散射10发樱桃子弹（900伤害/150%）；随后立即刷新E冷却，下一次E为强化E（上下各角度1发共12发，1200/200%）
-      if (p.qBuf > 0 && p.qCd <= 0) {
+      if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.qBuf = 0;
         p.qCd = ult.cooldown || 17;
         const n = ult.novaCount || 20;
@@ -626,7 +630,7 @@ function stepPlayer(m, p, inp) {
     } else if (ult && ult.kind === 'spruceQ') {
       // Q永冻霜叶（究极杉叶）：冷却20秒，发射一发存在15秒全程追踪的杉叶子弹
       // 接触不消失，接触时每0.1秒60伤害+5冻结值，为自身+5能量
-      if (p.qBuf > 0 && p.qCd <= 0) {
+      if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.qBuf = 0;
         p.qCd = ult.cooldown || 20;
         const foe = m.players[1 - p.i];
@@ -649,7 +653,7 @@ function stepPlayer(m, p, inp) {
     } else if (ult && ult.kind === 'starmeteor') {
       // Q杨桃流星：冷却20秒，向鼠标位置砸下750px流星（正上方900px处坠下，落地前旋转）
       // 落地对375px内敌人1800伤害，并向360°每10°散射4颗星弹（直线，150伤害）
-      if (p.qBuf > 0 && p.qCd <= 0) {
+      if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.qBuf = 0;
         p.qCd = ult.cooldown || 20;
         const tx = Number.isFinite(inp.mx) ? clamp(inp.mx, 0, ARENA.w) : clamp(p.x + p.facing * 600, 0, ARENA.w);
@@ -665,7 +669,7 @@ function stepPlayer(m, p, inp) {
         });
         p.kick = 1;
       }
-    } else if (p.qBuf > 0 && ult && p.qCharges >= ult.minCharges && p.qLockT <= 0 && p.qLockAnim <= 0) {
+    } else if (p.qBuf > 0 && ult && p.qCharges >= ult.minCharges && p.qLockT <= 0 && p.qLockAnim <= 0 && !frozen) { // 完全冰冻中不能攻击
       p.qBuf = 0;
       const foe = m.players[1 - p.i];
       if (foe && !foe.dead) {
