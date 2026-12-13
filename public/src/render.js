@@ -1,5 +1,5 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
-import { ARENA, PLATFORMS } from './sim.js?v=20261213z5c';
+import { ARENA, PLATFORMS } from './sim.js?v=20261213z5e';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
 const VIEW_W = 1600;
@@ -514,9 +514,10 @@ export class Renderer {
         // 杨桃流星：落地前持续旋转
         ctx.rotate(this.meteorSpin);
       } else if (bt === 9) {
-        // 魔法猫尾草尖刺：原图斜向右上约45°，顺时针转平后随弹道方向对齐（追踪拐弯时贴图跟随）
+        // 魔法猫尾草尖刺：原图斜向右上约45°，顺时针转平后随弹道方向对齐；
+        // rotate(ang+0.75) 对左右飞行都正确（左飞时 rotate(π+0.75) 尖刺指向左），
+        // 不可加 scale(1,-1) 翻转（会双重补偿把尖刺转成竖直——实扫验证）
         ctx.rotate(ang + 0.75);
-        if (Math.cos(ang) < 0) ctx.scale(1, -1);
       } else {
         ctx.rotate(ang);
         if (Math.cos(ang) < 0) ctx.scale(1, -1); // 向左飞时保持贴图正立

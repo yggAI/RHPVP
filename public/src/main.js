@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213z5c';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z5c';
-import { Renderer } from './render.js?v=20261213z5c';
-import { Net } from './net.js?v=20261213z5c';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z5c';
+import { CharacterSprite } from './sprite.js?v=20261213z5e';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z5e';
+import { Renderer } from './render.js?v=20261213z5e';
+import { Net } from './net.js?v=20261213z5e';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z5e';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -191,7 +191,7 @@ function viewFromMatch(m) {
       fzc: Math.round(p.fzCrit || 0), mr: Math.round(p.magR || 0),
     })),
     bullets: m.bullets.map((b) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt, Math.round(b.sz || 0)]),
-    drones: (m.drones || []).map((d) => ({ x: d.x, y: d.y, ow: d.ow, f: m.players[d.ow] ? m.players[d.ow].facing : 1 })),
+    drones: (m.drones || []).map((d) => ({ x: d.x, y: d.y, ow: d.ow, f: d.dir || (m.players[d.ow] ? m.players[d.ow].facing : 1) })),
   };
 }
 
@@ -1028,7 +1028,7 @@ boot();
 
 // 菜单右下角版本徽标：便于核对当前实际运行的版本（随每次发版 bump）
 {
-  const v = '20261213z5c';
+  const v = '20261213z5e';
   const el = document.createElement('div');
   el.id = 'ver-badge';
   el.textContent = 'v' + v;

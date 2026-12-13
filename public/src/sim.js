@@ -786,6 +786,7 @@ function summonDrone(m, p, life) {
     state: 'fall',
     fireT: 0.15,
     life: life || 6,
+    dir: p.facing || 1, // 攻击方向（跟随主人移动趋势，随齐射更新；贴图与悬停侧同步）
   });
   m.fx.push({ t: 'muzzle', x: p.x, y: p.y - 34.75 - 160, dir: 0 });
 }
@@ -798,6 +799,7 @@ function fireDroneColumn(m, d, ow) {
   else if (li.left && !li.right) dir = -1;                      // 移动趋势偏向左
   else if (Number.isFinite(li.mx)) dir = li.mx >= ow.x ? 1 : -1; // 无趋势：鼠标偏向（AI的mx为预测敌位，同样适用）
   else dir = ow.facing || 1;
+  d.dir = dir; // 同步僚机攻击方向（贴图朝向/悬停侧随之更新）
   const sp = BULLET_SPEED * 1.5; // 普通子弹速度150%
   const bt = Math.max(0, BULLET_TYPES.indexOf('cattail'));
   for (let k = -1; k <= 1; k++) {
@@ -819,13 +821,14 @@ function stepDrones(m) {
     const ow = m.players[d.ow];
     d.life -= DT;
     if (d.life <= 0 || !ow || ow.dead) { m.drones.splice(i, 1); continue; }
-    const ty = ow.y - 34.75 - 6; // 角色高度处（略高于身体中心）
+    const ty = Math.max(60, Math.min(ARENA.h - 60, ow.y - 34.75 - 6)); // 角色高度处（略高于身体中心，纵向夹紧）
     if (d.state === 'fall') {
       d.y += 360 * DT; // 降落约0.55秒
-      d.x += (ow.x - d.x) * Math.min(1, 6 * DT);
+      d.x += (Math.max(40, Math.min(ARENA.w - 40, ow.x)) - d.x) * Math.min(1, 6 * DT);
       if (d.y >= ty) { d.state = 'hover'; d.fireT = 0.15; }
     } else {
-      const tx = ow.x + (ow.facing || 1) * 52; // 跟随：悬停在主人侧前方
+      // 跟随：悬停在攻击方向一侧（随移动趋势同步）；贴墙时夹紧在场景内，避免僚机越界导致子弹出膛即被清除
+      const tx = Math.max(40, Math.min(ARENA.w - 40, ow.x + (d.dir || ow.facing || 1) * 52));
       d.x += (tx - d.x) * Math.min(1, 8 * DT);
       d.y += (ty - d.y) * Math.min(1, 8 * DT);
       d.fireT -= DT;
@@ -1092,7 +1095,7 @@ export function snapshot(m) {
       drn: Math.round((p.drs || 0) * 10) / 10, // 猫尾草Q特殊状态剩余秒数
     })),
     b: m.bullets.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.vx), Math.round(b.vy), b.owner, b.bt, Math.round(b.sz || 0)]),
-    dr: (m.drones || []).map((d) => [Math.round(d.x), Math.round(d.y), d.ow, m.players[d.ow] ? (m.players[d.ow].facing || 1) : 1]), // 僚机 [x, y, 主人索引, 朝向]
+    dr: (m.drones || []).map((d) => [Math.round(d.x), Math.round(d.y), d.ow, d.dir || (m.players[d.ow] ? m.players[d.ow].facing : 1)]), // 僚机 [x, y, 主人索引, 攻击方向（随移动趋势）]
     fx: m.fx.map((f) => [f.t, Math.round(f.x), Math.round(f.y), f.dir || 0]),
   };
 }
