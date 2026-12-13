@@ -569,7 +569,7 @@ function stepPlayer(m, p, inp) {
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || 10;
-        summonDrone(m, p, 6); // 僚机持续6秒
+        summonDrone(m, p, 4); // 僚机持续4秒
         p.kick = 1;
       }
     } else if (ab && ab.kind === 'blastshell') {
@@ -785,7 +785,7 @@ function summonDrone(m, p, life) {
     y: p.y - 34.75 - 200, // 头顶上方200像素
     state: 'fall',
     fireT: 0.15,
-    life: life || 6,
+    life: life || 4, // 僚机持续4秒
     dir: p.facing || 1, // 攻击方向（跟随主人移动趋势，随齐射更新；贴图与悬停侧同步）
   });
   m.fx.push({ t: 'muzzle', x: p.x, y: p.y - 34.75 - 160, dir: 0 });
@@ -852,7 +852,7 @@ function cattailHit(m, owner, src) {
   owner.dronHits = (owner.dronHits || 0) + 1;
   if (owner.dronHits >= 4) {
     owner.dronHits = 0;
-    summonDrone(m, owner, 6);
+    summonDrone(m, owner, 4);
   }
 }
 
