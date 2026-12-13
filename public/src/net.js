@@ -108,12 +108,13 @@ export class Net {
     if (!msg) return;
     console.log('[signal]', this.role, msg.t, msg.candidate ? 'candidate' : '');
     if (msg.t === 'g') {
-      // 中继模式下的游戏消息（与数据通道同构）：ping/pong 在此就地处理，其余分发给游戏层
-      const d = msg.d;
-      if (!d) return;
-      if (d.t === 'ping') { this.send({ t: 'pong', id: d.id }); return; }
-      if (d.t === 'pong') { this.ping = Math.round(performance.now() - d.id); return; }
-      this.onMessage?.(d);
+      // 中继模式下的游戏消息（与数据通道同构）：支持单条或合并数组；ping/pong 在此就地处理
+      const list = Array.isArray(msg.d) ? msg.d : msg.d ? [msg.d] : [];
+      for (const d of list) {
+        if (d.t === 'ping') { this.send({ t: 'pong', id: d.id }); continue; }
+        if (d.t === 'pong') { this.ping = Math.round(performance.now() - d.id); continue; }
+        this.onMessage?.(d);
+      }
     } else if (msg.t === 'offer' && this.role === 'guest') {
       this.acceptOffer(msg.sdp);
     } else if (msg.t === 'answer' && this.role === 'host') {
@@ -205,7 +206,7 @@ export class Net {
     console.log('[net] relay mode on', this.role);
     this.relayMode = true;
     this.flush();
-    this.relayTimer = setInterval(() => this.flush(), 120);
+    this.relayTimer = setInterval(() => this.flush(), 200); // 200ms 合并发送一次，控制服务端指令量
     this.onRelay?.();
   }
 
@@ -218,20 +219,26 @@ export class Net {
   flush() {
     if (!this.relayMode || this.dcOpen) return;
     const r = this.rLast;
+    const batch = []; // 每拍最多一次 HTTP POST：输入+快照+ping 合并为一个信令，降低服务端指令量
     if (r.input) {
       const k = JSON.stringify(r.input);
-      if (k !== r.inputKey) { r.inputKey = k; this.sendRelayNow(r.input); }
+      if (k !== r.inputKey) { r.inputKey = k; batch.push(r.input); }
     }
     if (r.snap) {
       const k = r.snap.tick ?? 0;
-      if (k !== r.snapKey) { r.snapKey = k; this.sendRelayNow(r.snap); }
+      if (k !== r.snapKey) { r.snapKey = k; batch.push(r.snap); }
     }
-    if (r.pingMsg) { this.sendRelayNow(r.pingMsg); r.pingMsg = null; }
+    if (r.pingMsg) { batch.push(r.pingMsg); r.pingMsg = null; }
+    if (batch.length === 1) this.sendRelayNow({ t: 'g', d: batch[0] });
+    else if (batch.length > 1) this.sendRelayNow({ t: 'g', d: batch });
   }
 
   sendRelayNow(msg) {
-    this.sendSignal(this.peer, { t: 'g', d: msg }).catch(() => {});
     this.tx++;
+    this.sendSignal(this.peer, msg).catch((e) => {
+      this.relayErrs = (this.relayErrs || 0) + 1;
+      if (this.relayErrs === 12) this.onRelayError?.('中继发送持续失败，请检查网络或稍后重试');
+    });
   }
 
   startPolling() {
@@ -281,7 +288,7 @@ export class Net {
       if (msg.t === 'input') r.input = msg;
       else if (msg.t === 'snap') r.snap = msg;
       else if (msg.t === 'ping' || msg.t === 'pong') r.pingMsg = msg;
-      else this.sendRelayNow(msg);
+      else this.sendRelayNow({ t: 'g', d: msg }); // 必须包 g 信封，否则对端 handleSignal 会静默丢弃
     }
   }
 

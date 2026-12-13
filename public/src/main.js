@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213e';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213e';
-import { Renderer } from './render.js?v=20261213e';
-import { Net } from './net.js?v=20261213e';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213e';
+import { CharacterSprite } from './sprite.js?v=20261213g';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213g';
+import { Renderer } from './render.js?v=20261213g';
+import { Net } from './net.js?v=20261213g';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213g';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -746,6 +746,7 @@ async function createRoom() {
       $('lobby-status').textContent = '直连失败，已切换中继模式（延迟较高）';
       doStart();
     };
+    net.onRelayError = (t) => toast(t);
     net.onMessage = (msg) => {
       if (msg.t === 'input') {
         state.remoteInput = {
@@ -819,6 +820,7 @@ async function joinRoom() {
       $('hud-wait-text').textContent = '直连失败，已切换中继模式（延迟较高）';
       toast('直连失败，已切换中继模式（延迟较高）');
     };
+    net.onRelayError = (t) => toast(t);
     net.onClose = () => {
       toast('连接已断开');
       cleanupToMenu();
