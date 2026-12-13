@@ -1,5 +1,5 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
-import { ARENA, PLATFORMS } from './sim.js?v=20261213n';
+import { ARENA, PLATFORMS } from './sim.js?v=20261213o';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
 const VIEW_W = 1600;
@@ -21,6 +21,7 @@ export class Renderer {
     this.bigFx = [];       // 大型持续特效（毁灭菇爆炸：爆炸云+淡紫覆盖圈）
     this.lockSpin = 0;     // 准心持续旋转角
     this.spruceSpin = 0;   // 杉叶子弹自转角（转速为狙击准心的5倍：13 rad/s）
+    this.meteorSpin = 0;   // 杨桃流星落地前旋转角
     this.shake = 0;
     this.camX = 0;      // 相机左上角（世界坐标）
     this.camY = 0;
@@ -85,6 +86,12 @@ export class Renderer {
       else if (type === 'lockhit') { this.burst(x, y, 0, 18, ['#ff5566', '#ffd27a', '#ffffff'], 420, 0.5); this.shake = 10; }
       else if (type === 'lockbig') { this.burst(x, y, 0, 30, ['#ff2233', '#ffd27a', '#ffffff', '#ff5566'], 560, 0.7); this.shake = 14; }
       else if (type === 'heal') this.burst(x, y, 0, 16, ['#7ef29a', '#b8ffd0', '#5ad0a0', '#e8fff2'], 240, 0.55, true); // 寒霜回涌：冰绿粒子上升
+      else if (type === 'magtick') this.burst(x, y, 0, 6, ['#7ab8ff', '#cfe8ff', '#a8ccff'], 160, 0.3); // 磁场tick：蓝白小电花
+      else if (type === 'starmeteor') { // [杨桃流星]：落地冲击环+红白星屑爆发
+        this.bigFx.push({ x, y, life: 0.8, max: 0.8, ring: true, r: 375, color: '207,235,255' });
+        this.burst(x, y - 100, 0, 30, ['#ff8a9a', '#ffffff', '#7ab8ff', '#ffd0d8'], 520, 0.7);
+        this.shake = Math.max(this.shake, 14);
+      }
       else if (type === 'doomblast') { // [毁灭菇爆炸]：爆炸云图（紫云高350px）+ 半透明淡紫覆盖圈（半径400）
         this.bigFx.push({ x, y, life: 0.95, max: 0.95 });
         this.burst(x, y - 120, 0, 26, ['#b48ae0', '#8a5cc8', '#e6d4ff', '#6a3fa0'], 480, 0.7);
@@ -113,6 +120,7 @@ export class Renderer {
     this.shake = Math.max(0, this.shake - dt * 30);
     this.lockSpin += dt * 2.6;       // 准心旋转（追踪子弹转速为它的5倍）
     this.spruceSpin += dt * 13;      // 杉叶子弹自转：13 rad/s = 狙击准心(2.6)的5倍
+    this.meteorSpin += dt * 6;       // 流星落地前旋转
     for (let i = this.bigFx.length - 1; i >= 0; i--) {
       this.bigFx[i].life -= dt;
       if (this.bigFx[i].life <= 0) this.bigFx.splice(i, 1);
@@ -184,6 +192,22 @@ export class Renderer {
         ctx.arc(p.x, p.y - 34.75, 62, 0, Math.PI * 2);
         ctx.fill();
       }
+      if ((p.mg || 0) > 0) { // 杨桃磁场：半透明蓝白圆（半径400，随自身移动，呼吸明暗）
+        const pulse = 0.10 + 0.05 * Math.sin(performance.now() / 130);
+        const fg = ctx.createRadialGradient(p.x, p.y - 34.75, 80, p.x, p.y - 34.75, 400);
+        fg.addColorStop(0, `rgba(150,205,255,${(pulse * 0.6).toFixed(3)})`);
+        fg.addColorStop(0.7, `rgba(120,180,255,${pulse.toFixed(3)})`);
+        fg.addColorStop(1, `rgba(190,225,255,${(pulse * 0.85).toFixed(3)})`);
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y - 34.75, 400, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(225,240,255,0.65)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y - 34.75, 400, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       spr.update(
         {
           vx: p.vx, vy: p.vy,
@@ -254,8 +278,24 @@ export class Renderer {
     ctx.globalAlpha = 1;
 
     // [毁灭菇爆炸]：半透明淡紫覆盖圈（半径400）+ 爆炸云图（紫云高350px，云底落在爆点上）
+    // [杨桃流星]：蓝白冲击环（半径375，扩散淡出）
     for (const f of this.bigFx) {
       const a = Math.max(0, f.life / f.max);
+      if (f.ring) {
+        ctx.globalAlpha = 0.45 * a;
+        ctx.strokeStyle = `rgba(${f.color || '207,235,255'},1)`;
+        ctx.lineWidth = 10 * a + 2;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r * (1.15 - 0.15 * a), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 0.16 * a;
+        ctx.fillStyle = `rgba(${f.color || '207,235,255'},1)`;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        continue;
+      }
       ctx.globalAlpha = 0.30 * a;
       ctx.fillStyle = '#c9a6ef';
       ctx.beginPath();
@@ -392,12 +432,16 @@ export class Renderer {
     const img = this.bulletImages[bt];
     if (img) {
       // 大毁灭子弹200%（普攻大毁灭弹）；E毁灭菇弹经 sz 覆盖为普通子弹300%；樱桃弹150%、强化E巨型樱桃200%，普通弹24.5
-      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : bt === 6 ? 36.75 : 24.5);
+      // 星弹（bt7）按sz绘制36.75；流星（bt8）sz=750并自转
+      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : bt === 6 || bt === 7 ? 36.75 : 24.5);
       ctx.save();
       ctx.translate(x, y);
       if (bt === 6) {
         // 究极杉叶子弹：持续自转（13 rad/s，狙击准心的5倍），不随弹道方向翻转
         ctx.rotate(this.spruceSpin);
+      } else if (bt === 8) {
+        // 杨桃流星：落地前持续旋转
+        ctx.rotate(this.meteorSpin);
       } else {
         ctx.rotate(ang);
         if (Math.cos(ang) < 0) ctx.scale(1, -1); // 向左飞时保持贴图正立

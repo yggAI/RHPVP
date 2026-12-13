@@ -22,11 +22,14 @@ const PW = 24;      // half width (hitbox is slightly narrower than the 70px rin
 const PH = 63;      // height (matches the ring diameter)
 const BULLET_SPEED = 980;
 const RING_R = 34.75; // 植物光环半径（与 sprite.js: TARGET_MAX/2 + RING_PAD 一致）
-export const BULLET_TYPES = ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce'];
+export const BULLET_TYPES = ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor'];
 const SPRUCE_TICK_CR = 18;      // 杉叶子弹接触判定半径（贴图36.75的一半）
 const SPRUCE_TRACK_R = 75;      // 追踪子弹索敌半径：自身半径75像素内有敌人则追踪
 const FREEZE_SLOW = 500;        // 冻结值阈值：>500 触发完全冰冻
 const FREEZE_DUR = 3;           // 完全冰冻持续3秒
+const STAR_CR = 12;             // 星弹接触判定半径（贴图30px的一半）
+const METEOR_FALL_SPEED = 1100; // 流星下坠速度（约0.8秒落地）
+const METEOR_DROP_H = 900;      // 流星从落点正上方900像素处开始下坠
 const DEFAULT_WEAPONS = [
   { type: 'auto', dmg: 8, cooldown: 0.16, bullet: 'orb' },
   { type: 'auto', dmg: 8, cooldown: 0.16, bullet: 'orb' },
@@ -139,6 +142,9 @@ function makePlayer(i) {
     fz: 0,          // 冻结值：>0移速75%，>500触发完全冰冻后清空
     fzT: 0,         // 完全冰冻剩余时间（>0：移速0、禁跳，可闪避）
     energy: 0,      // 能量：杉叶子弹接触敌人积攒，E消耗全部恢复等量血量
+    magT: 0,        // 杨桃磁场剩余时间（>0：自身周围400px磁场生效中）
+    magTick: 0,     // 磁场伤害tick计时
+    lastInp: null,  // 最近一帧输入（星弹0.3秒后按当前鼠标方向转向用）
     aimVec: null,
     invuln: 0,
     hurtTimer: 0,
@@ -207,6 +213,19 @@ export function stepMatch(m, inputs) {
   }
 }
 
+/** 究极杉叶追踪子弹出膛后的公共字段 */
+function applyTickFields(w, bullet) {
+  if (w.tick) {
+    bullet.tick = w.tick;
+    bullet.track = !!w.track;
+    bullet.freezeAdd = w.freezeAdd != null ? w.freezeAdd : 5;
+    bullet.energyAdd = w.energyAdd != null ? w.energyAdd : 5;
+    bullet.cr = SPRUCE_TICK_CR;
+    bullet.tickT = 0;
+  }
+  return bullet;
+}
+
 /** 单发出膛：自植物光环圆心射向鼠标指针（isFin 为末发；大毁灭连射时该发为大毁灭弹） */
 function fireShot(m, p, w, isFin, inp) {
   p.kick = 1;
@@ -248,6 +267,28 @@ function fireShot(m, p, w, isFin, inp) {
   }
   m.bullets.push(bullet);
   m.fx.push({ t: 'muzzle', x: sx, y: sy, dir: Math.sign(vx) || p.facing });
+}
+
+/** 究极杨桃五向星扇：固定向右侧及上下72°/144°各1发（0.5倍弹速，0.3秒后转向鼠标并加速） */
+function fireStarFan(m, p, w) {
+  p.kick = 1;
+  const sx = p.x, sy = p.y - RING_R;
+  const sp0 = BULLET_SPEED * 0.5;
+  for (const deg of [0, 72, -72, 144, -144]) {
+    const ang = (deg * Math.PI) / 180;
+    const bullet = {
+      x: sx, y: sy,
+      vx: Math.cos(ang) * sp0, vy: Math.sin(ang) * sp0,
+      owner: p.i, life: 1.25, dmg: w.dmg, bt: w.bt, r: STAR_CR,
+      sz: 36.75,
+      phaseT: w.phaseT || 0.3,           // 0.5倍弹速阶段剩余时间
+      aimSpd: BULLET_SPEED * (w.aimSpdMul != null ? w.aimSpdMul : 1), // 二阶段弹速
+      aimed: false,                      // 是否已完成鼠标转向
+      track: !!w.track,                  // 追踪子弹：75像素索敌
+    };
+    m.bullets.push(bullet);
+  }
+  m.fx.push({ t: 'muzzle', x: sx, y: sy, dir: 1 });
 }
 
 /** 瞄准单位向量 + 垂直方向（列内堆叠轴），无鼠标输入时水平朝向 */
@@ -421,7 +462,13 @@ function stepPlayer(m, p, inp) {
   const shootPressed = inp.shoot && !p.prev.shoot;
   if (shootPressed) p.shootBuf = 0.12; // absorb click timing jitter
   if (m.phase === 'fight') {
-    if (w.type === 'burst') {
+    if (w.type === 'starburst') {
+      // 究极杨桃：每1.5秒一轮五向星扇（按冷却自动连发，与auto相同按住即射）
+      if (inp.shoot && p.shootCd <= 0) {
+        p.shootCd = w.cooldown;
+        fireStarFan(m, p, w);
+      }
+    } else if (w.type === 'burst') {
       // 连发进行中：按帧计数逐发打出，同一点出膛后自然排成横向
       const ivTicks = Math.max(1, Math.round((w.interval || 0.15) / DT));
       if (p.burstLeft > 0) {
@@ -485,6 +532,15 @@ function stepPlayer(m, p, inp) {
           p.hp = Math.min(MAX_HP, p.hp + amt);
           m.fx.push({ t: 'heal', x: p.x, y: p.y - 34.75, dir: 0 });
         }
+      }
+    } else if (ab && ab.kind === 'magnetfield') {
+      // E杨桃磁场：10秒冷却，自身周围400px磁场持续5秒（随自身移动），敌人在场内每0.1秒受60伤害
+      if (p.abilityBuf > 0 && p.abilityCd <= 0) {
+        p.abilityBuf = 0;
+        p.abilityCd = ab.cooldown || 10;
+        p.magT = ab.duration || 5;
+        p.magTick = 0;
+        p.kick = 1;
       }
     } else if (ab && ab.kind === 'blastshell') {
       // E毁灭菇弹：向鼠标方向发射一发大毁灭子弹（本体不造成伤害），命中敌人或弹道消失时于该处触发[毁灭菇爆炸]
@@ -590,6 +646,25 @@ function stepPlayer(m, p, inp) {
         m.fx.push({ t: 'muzzle', x: sx, y: sy, dir: 0 });
         p.kick = 1;
       }
+    } else if (ult && ult.kind === 'starmeteor') {
+      // Q杨桃流星：冷却20秒，向鼠标位置砸下750px流星（正上方900px处坠下，落地前旋转）
+      // 落地对375px内敌人1800伤害，并向360°每10°散射4颗星弹（直线，150伤害）
+      if (p.qBuf > 0 && p.qCd <= 0) {
+        p.qBuf = 0;
+        p.qCd = ult.cooldown || 20;
+        const tx = Number.isFinite(inp.mx) ? clamp(inp.mx, 0, ARENA.w) : clamp(p.x + p.facing * 600, 0, ARENA.w);
+        const ty = Number.isFinite(inp.my) ? clamp(inp.my, 100, ARENA.ground) : Math.min(p.y, ARENA.ground - 100);
+        m.bullets.push({
+          x: tx, y: ty - METEOR_DROP_H,
+          vx: 0, vy: METEOR_FALL_SPEED,
+          owner: p.i, life: 99, dmg: 0, bt: ult.bt, r: 0,
+          sz: ult.size || 750,
+          meteor: true, landY: ty,
+          blastR: ult.blastR || 375, blastDmg: ult.blastDmg || 1800,
+          rays: ult.rays || 36, perRay: ult.perRay || 4, scatterDmg: ult.scatterDmg || 150, sbt: ult.bt,
+        });
+        p.kick = 1;
+      }
     } else if (p.qBuf > 0 && ult && p.qCharges >= ult.minCharges && p.qLockT <= 0 && p.qLockAnim <= 0) {
       p.qBuf = 0;
       const foe = m.players[1 - p.i];
@@ -619,8 +694,30 @@ function stepPlayer(m, p, inp) {
     }
   }
 
+  // 杨桃磁场：生效期间敌人在自身周围400px内每0.1秒受60伤害（磁场随自身移动）
+  if (p.magT > 0) {
+    p.magT -= DT;
+    p.magTick -= DT;
+    if (p.magTick <= 0) {
+      p.magTick += 0.1; // 余量累加：抵消DT浮点漂移，保证精确每0.1秒一跳
+      const foe2 = m.players[1 - p.i];
+      if (foe2 && !foe2.dead) {
+        const cx = p.x, cy = p.y - 34.75;
+        const nx = Math.max(foe2.x - PW, Math.min(cx, foe2.x + PW));
+        const ny = Math.max(foe2.y - PH, Math.min(cy, foe2.y));
+        const dx = cx - nx, dy = cy - ny;
+        if (dx * dx + dy * dy <= 400 * 400) {
+          foe2.hp = Math.max(0, foe2.hp - 60);
+          foe2.hurtTimer = 0.12;
+          m.fx.push({ t: 'magtick', x: foe2.x, y: foe2.y - 34.75, dir: 0 });
+        }
+      }
+    }
+  }
+
   // animation state for the remote side / AI
   p.animState = !p.onGround ? (p.vy < 0 ? 'jump' : 'fall') : Math.abs(p.vx) > 40 ? 'run' : 'idle';
+  p.lastInp = { mx: inp.mx, my: inp.my }; // 星弹0.3秒后按当前鼠标方向转向
   p.prev = { ...inp };
 }
 
@@ -630,6 +727,48 @@ function stepBullets(m) {
     b.life -= DT;
     const br = b.r || 0;
     let dead = b.life <= 0;
+
+    // 杨桃流星：正上方坠下（旋转由渲染层处理），落地触发范围伤害+144星弹散射；下落途中不与敌人碰撞
+    if (b.meteor) {
+      b.y += b.vy * DT;
+      if (b.y >= b.landY) {
+        starMeteorBlast(m, b.x, b.landY, b.owner, b);
+        dead = true;
+      }
+      if (dead) m.bullets.splice(i, 1);
+      continue;
+    }
+
+    // 究极杨桃星弹：0.5倍弹速飞0.3秒→指向主人当前鼠标方向并加速至1倍弹速；【追踪子弹】75像素索敌（两阶段均生效）
+    if (b.phaseT != null) {
+      b.phaseT -= DT;
+      const foeS = m.players[1 - b.owner];
+      const sp = (b.phaseT > 0 ? BULLET_SPEED * 0.5 : b.aimSpd);
+      let homing = false;
+      if (b.track && foeS && !foeS.dead) {
+        const dc = Math.hypot(b.x - foeS.x, b.y - (foeS.y - 31.5));
+        if (dc <= SPRUCE_TRACK_R) {
+          const dx = foeS.x - b.x, dy = (foeS.y - 31.5) - b.y, l = Math.hypot(dx, dy) || 1;
+          b.vx = (dx / l) * sp; b.vy = (dy / l) * sp;
+          homing = true;
+        }
+      }
+      if (!b.aimed && b.phaseT <= 0) {
+        b.aimed = true; // 0.3秒到：指向主人当前鼠标方向并加速（若正在索敌则保持追踪方向）
+        if (!homing) {
+          const ow = m.players[b.owner];
+          const mx = ow && ow.lastInp && Number.isFinite(ow.lastInp.mx) ? ow.lastInp.mx : null;
+          const my = ow && ow.lastInp && Number.isFinite(ow.lastInp.my) ? ow.lastInp.my : null;
+          if (mx != null) {
+            const dx = mx - b.x, dy = my - b.y, l = Math.hypot(dx, dy) || 1;
+            b.vx = (dx / l) * b.aimSpd; b.vy = (dy / l) * b.aimSpd;
+          } else {
+            const cur = Math.hypot(b.vx, b.vy) || 1;
+            b.vx = (b.vx / cur) * b.aimSpd; b.vy = (b.vy / cur) * b.aimSpd;
+          }
+        }
+      }
+    }
 
     // 究极杉叶追踪子弹：接触不消失，接触时每0.1秒结算一次（伤害+冻结值+能量）；
     // track：自身半径75像素内有敌人则转向追踪；trackAlways：全程追踪（Q）
@@ -649,7 +788,7 @@ function stepBullets(m) {
         const ny = Math.max(foe.y - PH, Math.min(b.y, foe.y));
         const ddx = b.x - nx, ddy = b.y - ny;
         if (ddx * ddx + ddy * ddy <= cr * cr && b.tickT <= 0) {
-          b.tickT = b.tick;
+          b.tickT += b.tick; // 余量累加：抵消DT浮点漂移，保证精确每0.1秒一跳
           foe.hp = Math.max(0, foe.hp - b.dmg);
           foe.hurtTimer = 0.12;
           foe.fz = (foe.fz || 0) + (b.freezeAdd || 5); // 每0.1秒+5冻结值
@@ -730,6 +869,35 @@ function doomBlast(m, x, y, owner) {
   m.fx.push({ t: 'doomblast', x, y, dir: 0 });
 }
 
+/** [杨桃流星]：落地时对375px内敌人1800伤害，并向360°每10°散射4颗星弹（直线，150伤害） */
+function starMeteorBlast(m, x, y, owner, b) {
+  for (const p of m.players) {
+    if (p.i === owner || p.dead) continue;
+    const cx = Math.max(p.x - PW, Math.min(x, p.x + PW));
+    const cy = Math.max(p.y - PH, Math.min(y, p.y));
+    const dx = x - cx, dy = y - cy;
+    if (dx * dx + dy * dy <= b.blastR * b.blastR) {
+      p.hp = Math.max(0, p.hp - b.blastDmg);
+      p.hurtTimer = 0.22;
+      m.fx.push({ t: 'hit', x: p.x, y: p.y - 34.75, dir: Math.sign(p.x - x) || 0 });
+    }
+  }
+  m.fx.push({ t: 'starmeteor', x, y, dir: 0 });
+  // 360°内每10°共36个方向，每方向散射4颗（沿射线依次错开24px），只会直线移动
+  const n = b.rays || 36, per = b.perRay || 4;
+  for (let a = 0; a < n; a++) {
+    const ang = (a / n) * Math.PI * 2;
+    const ux = Math.cos(ang), uy = Math.sin(ang);
+    for (let k = 0; k < per; k++) {
+      m.bullets.push({
+        x: x + ux * (k * 24), y: y + uy * (k * 24),
+        vx: ux * BULLET_SPEED, vy: uy * BULLET_SPEED,
+        owner, life: 1.25, dmg: b.scatterDmg || 150, bt: b.sbt, r: STAR_CR, sz: 36.75,
+      });
+    }
+  }
+}
+
 function checkRoundEnd(m) {
   if (m.phase !== 'fight') return;
   const [a, b] = m.players;
@@ -769,6 +937,7 @@ export function snapshot(m) {
       fz: Math.round(p.fz || 0), // 冻结值（究极杉叶）
       fzn: Math.round((p.fzT || 0) * 10) / 10, // 完全冰冻剩余秒数
       en: Math.round(p.energy || 0), // 能量
+      mg: Math.round((p.magT || 0) * 10) / 10, // 杨桃磁场剩余秒数
       d: p.dead ? 1 : 0, st: p.animState,
     })),
     b: m.bullets.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.vx), Math.round(b.vy), b.owner, b.bt, Math.round(b.sz || 0)]),
@@ -900,8 +1069,8 @@ export function aiInput(m, me) {
   }
   // Q大招：新星冷却好即备射；充能型充能足够即备射；出手前随机延迟：普通0.2~0.7s、困难0.2~0.5s、炼狱无
   me.qDelay = Math.max(0, (me.qDelay || 0) - DT);
-  // Q备射条件：新星冷却好；永冻霜叶冷却好；自爆型敌人进入爆炸半径(400)内；充能型充能足够
-  const qReady = ab && ab.ult && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' ? (me.qCd || 0) <= 0
+  // Q备射条件：新星/永冻霜叶/杨桃流星冷却好即备射；自爆型敌人进入爆炸半径(400)内；充能型充能足够
+  const qReady = ab && ab.ult && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' ? (me.qCd || 0) <= 0
     : ab.ult.kind === 'selfblast' ? Math.hypot(dx, dy) < 380
     : me.qCharges >= ab.ult.minCharges);
   if (!qReady) {

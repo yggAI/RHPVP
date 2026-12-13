@@ -83,6 +83,28 @@ export const CHARACTERS = [
       { id: 'classic', name: '经典', file: '/assets/ref/ultimatespruce.png' },
     ],
   },
+  {
+    id: 'ultimatestar',
+    name: '究极杨桃大帝',
+    subtitle: 'ULTIMATE STARFRUIT',
+    weapon: {
+      type: 'starburst', dmg: 100, cooldown: 1.5, bullet: 'star', // 普攻1.5秒一轮：固定向右及上下72°/144°各1发（共5发）
+      phaseT: 0.3, aimSpdMul: 1, // 0.5倍弹速飞0.3秒后指向当前鼠标方向并加速至1倍弹速
+      track: true, // 追踪子弹：75像素内有敌人则追踪
+      ai: { prefDist: 360, prefRange: 110 },
+      ability: { kind: 'magnetfield', radius: 400, duration: 5, tick: 0.1, tickDmg: 60, cooldown: 10, startCd: 10 }, // E：10秒冷却，周围400px磁场持续5秒，敌人在场内每0.1秒受60伤害
+      ult: { kind: 'starmeteor', cooldown: 20, startCd: 20, size: 750, blastR: 375, blastDmg: 1800, rays: 36, perRay: 4, scatterDmg: 150, bullet: 'star' }, // Q：20秒冷却，流星750px砸向鼠标位置，落地1800/375px并向360°每10°散射4颗星弹（直线150）
+    },
+    codex: {
+      attack: '星辰扇射：每 1.5 秒固定向右侧及上下 72°、144° 各发射一颗究极杨桃子弹（共 5 发，每发 100 伤害）。子弹以 0.5 倍正常弹速飞行 0.3 秒后，指向当前鼠标方向并加速至 1 倍正常弹速。子弹类型为【追踪子弹】：若自身半径 75 像素范围内有敌人则追踪敌人攻击。',
+      ability: '杨桃磁场（E）：冷却 10 秒（开局即进入 10 秒冷却），在自身周围半径 400 像素创造磁场，持续 5 秒（磁场随自身移动，显示为半透明蓝白色圆）；磁场中的敌人每 0.1 秒受到 60 伤害。',
+      ult: '杨桃流星（Q）：冷却 20 秒（开局即进入 20 秒冷却），向鼠标位置砸下 750 像素大小的杨桃流星，从正上方坠下且落地前持续旋转。落地时对半径 375 像素内的敌人造成 1800 伤害，并在砸击点向 360° 内每 10° 散射 4 颗究极杨桃子弹（共 144 颗，只会直线移动，每颗 150 伤害）。',
+    },
+    skins: [
+      { id: 'classic', name: '经典', file: '/assets/ref/ultimatestar.png' },
+      { id: 'royal', name: '皮肤', file: '/assets/ref/ultimatestar1.png' },
+    ],
+  },
 ];
 
 export function loadImage(src) {
