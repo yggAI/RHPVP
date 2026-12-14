@@ -1,5 +1,5 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
-import { ARENA, PLATFORMS } from './sim.js?v=20261214z6h';
+import { ARENA, PLATFORMS } from './sim.js?v=20261214z6i';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
 const VIEW_W = 1600;

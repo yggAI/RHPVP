@@ -547,6 +547,14 @@ function stepPlayer(m, p, inp) {
     }
     // E 技能：樱桃弹墙（4列 x 每列3发，列间隔0.15s）
     const ab = w.ability;
+    // 究极杉叶：每 energyEvery 秒被动获得 energyGain 点能量（战斗阶段计时，顶层逻辑不依赖技能分支）
+    if (ab && ab.energyEvery && m.phase === 'fight') {
+      p.energyT = (p.energyT || 0) + DT;
+      if (p.energyT >= ab.energyEvery) {
+        p.energyT -= ab.energyEvery;
+        p.energy = (p.energy || 0) + (ab.energyGain || 100);
+      }
+    }
     const abilityPressed = inp.ability && !p.prev.ability;
     if (abilityPressed) p.abilityBuf = 0.12;
     if (ab && ab.kind === 'lock') {
@@ -576,11 +584,11 @@ function stepPlayer(m, p, inp) {
         }
       }
     } else if (ab && ab.kind === 'heal') {
-      // E寒霜回涌（究极杉叶）：5秒冷却，消耗全部能量，恢复等量血量
+      // E寒霜回涌（究极杉叶）：5秒冷却，消耗全部能量，恢复等量血量的2倍（每点能量回2点血）
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || 5;
-        const amt = Math.floor(p.energy || 0);
+        const amt = Math.floor(p.energy || 0) * 2; // 回血量翻倍
         if (amt > 0) {
           p.energy = 0;
           p.hp = Math.min(MAX_HP, p.hp + amt);
