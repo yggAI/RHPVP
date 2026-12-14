@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261214z6j';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261214z6j';
-import { Renderer } from './render.js?v=20261214z6j';
-import { Net } from './net.js?v=20261214z6j';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261214z6j';
+import { CharacterSprite } from './sprite.js?v=20261214z6l';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261214z6l';
+import { Renderer } from './render.js?v=20261214z6l';
+import { Net } from './net.js?v=20261214z6l';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261214z6l';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), 'char-select': $('char-select'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -174,6 +174,8 @@ const state = {
   raf: 0,
   remoteInput: { left: false, right: false, jump: false, shoot: false, dodge: false },
   snaps: [],
+  snapIv: 0, // 快照到达间隔估计（ms）
+  _hudSnapAt: 0,
   lastSend: 0,
   finished: false,
 };
@@ -382,11 +384,10 @@ function update(dt, now) {
       }
       state.acc -= DT;
       steps++;
-      if (m.tick % 3 === 0) {
-        state.net.send(snapshot(m));
-        if (state.fxAccum.length) {
-          state.net.send({ t: 'fx', list: state.fxAccum.splice(0, state.fxAccum.length) });
-        }
+      // 每帧都发快照（直连60Hz：插值平滑+低延迟；中继模式 rLast 按tick去重自动降为节拍频率）
+      state.net.send(snapshot(m));
+      if (state.fxAccum.length) {
+        state.net.send({ t: 'fx', list: state.fxAccum.splice(0, state.fxAccum.length) });
       }
       handlePhaseChange();
     }
@@ -498,16 +499,20 @@ function currentView() {
     const buf = state.snaps;
     if (buf.length === 0) return null;
     if (buf.length === 1) return viewFromSnap(buf[0].s);
+    // 按到达时间插值：渲染时刻落后最新快照约1.5×间隔（60Hz≈25ms，20Hz≈83ms），抖动自适应；
+    // 偶发快照断流时钳制在最新位置（不外推，避免穿墙假象）
     const latest = buf[buf.length - 1];
-    const renderTick = latest.s.tick - 7; // ~115 ms interpolation delay
-    let a = buf[0], b = buf[buf.length - 1];
-    for (let i = 0; i < buf.length - 1; i++) {
-      if (buf[i].s.tick <= renderTick && buf[i + 1].s.tick >= renderTick) {
-        a = buf[i]; b = buf[i + 1]; break;
-      }
+    const delay = Math.max(state.snapIv ? state.snapIv * 1.5 : 25, 20);
+    const renderT = performance.now() - delay;
+    // 找括住 renderT 的相邻快照对（b 可以比 renderT 新——插值向已到达的较新快照推进）
+    let a = null, b = null;
+    for (let i = buf.length - 1; i > 0; i--) {
+      if (buf[i - 1].at <= renderT && buf[i].at >= renderT) { a = buf[i - 1]; b = buf[i]; break; }
     }
-    const span = Math.max(1, b.s.tick - a.s.tick);
-    const t = Math.min(1, Math.max(0, (renderTick - a.s.tick) / span));
+    if (!a || !b) return viewFromSnap(latest.s); // renderT 越过最新快照（断流）或早于缓冲起点：钳制最新
+    const span = b.at - a.at;
+    if (span <= 0 || span > 150) return viewFromSnap(b.s); // 丢包/断流：直接用较新快照
+    const t = Math.min(1, Math.max(0, (renderT - a.at) / span));
     return lerpView(viewFromSnap(a.s), viewFromSnap(b.s), t);
   }
   return viewFromMatch(m);
@@ -921,9 +926,15 @@ async function joinRoom() {
           msg.guestChar ?? selection.char, msg.guestSkin ?? selection.skin,
         );
       } else if (msg.t === 'snap') {
-        state.snaps.push({ s: msg, at: performance.now() });
-        if (state.snaps.length > 30) state.snaps.shift();
-        updateHudFromSnap(msg);
+        const now = performance.now();
+        const prev = state.snaps[state.snaps.length - 1];
+        if (prev) {
+          const d = now - prev.at;
+          if (d > 0 && d < 120) state.snapIv = state.snapIv ? state.snapIv * 0.8 + d * 0.2 : d; // 平滑估计快照间隔
+        }
+        state.snaps.push({ s: msg, at: now });
+        if (state.snaps.length > 60) state.snaps.shift();
+        if (now - (state._hudSnapAt || 0) > 100) { state._hudSnapAt = now; updateHudFromSnap(msg); } // HUD 10Hz 足够，避免60Hz DOM写
       } else if (msg.t === 'fx') {
         // 房客播放房主同步的特效（毁灭菇爆炸/命中/枪口焰等）
         if (msg.list && msg.list.length) state.renderer.addFx(msg.list);
@@ -987,7 +998,7 @@ function cleanupToMenu() {
 // 构建一致性守卫：HTML(meta) 与 main.js 的版本号不一致（SW旧缓存混搭）时，清SW与缓存并自愈刷新一次
 (() => {
   const META_BUILD = document.querySelector('meta[name="build"]')?.content || '';
-  const JS_BUILD = '20261214z6j';
+  const JS_BUILD = '20261214z6l';
   if (!META_BUILD || META_BUILD === JS_BUILD) return;
   let fixed = false;
   try { fixed = sessionStorage.getItem('build-fix') === JS_BUILD; } catch (e) {}
@@ -1024,6 +1035,7 @@ async function boot() {
   $('btn-charselect-back').addEventListener('click', () => show('menu'));
 
   window.__game = state;
+  window.__currentView = currentView; // 调试句柄：页面内可验证快照插值
   window.__input = input; // 调试/测试句柄
   window.addEventListener('pagehide', () => { state.net?.leave(); });
   // 禁用右键检查：屏蔽右键菜单与开发者工具快捷键（F12 / Ctrl+Shift+I/J/C / Ctrl+U）
@@ -1085,7 +1097,7 @@ boot();
 
 // 菜单右下角版本徽标：便于核对当前实际运行的版本（随每次发版 bump）
 {
-  const v = '20261214z6j';
+  const v = '20261214z6l';
   const el = document.createElement('div');
   el.id = 'ver-badge';
   el.textContent = 'v' + v;
