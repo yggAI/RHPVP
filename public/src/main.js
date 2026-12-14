@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261214z6i';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261214z6i';
-import { Renderer } from './render.js?v=20261214z6i';
-import { Net } from './net.js?v=20261214z6i';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261214z6i';
+import { CharacterSprite } from './sprite.js?v=20261214z6j';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261214z6j';
+import { Renderer } from './render.js?v=20261214z6j';
+import { Net } from './net.js?v=20261214z6j';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261214z6j';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), 'char-select': $('char-select'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -854,7 +854,7 @@ async function createRoom() {
 
     let startedSent = false;
     const doStart = () => {
-      if (startedSent) return; // 只发一次开局
+      if (startedSent) return; // 中继/直连交接时只发一次开局
       startedSent = true;
       const pi = net.peerInfo || {};
       startGame(selection.char, selection.skin, pi.guestChar ?? 0, pi.guestSkin ?? 0);
@@ -862,7 +862,8 @@ async function createRoom() {
     };
     net.onOpen = doStart;
     net.onRelay = () => {
-      $('lobby-status').textContent = '中继模式：游戏消息经服务器转发（双方不建立直连）';
+      $('lobby-status').textContent = '直连失败，已切换中继模式（延迟较高）';
+      doStart();
     };
     net.onRelayError = (t) => toast(t);
     net.onMessage = (msg) => {
@@ -938,7 +939,8 @@ async function joinRoom() {
       net.startPing();
     };
     net.onRelay = () => {
-      $('hud-wait-text').textContent = '中继模式：游戏消息经服务器转发（双方不建立直连）';
+      $('hud-wait-text').textContent = '直连失败，已切换中继模式（延迟较高）';
+      toast('直连失败，已切换中继模式（延迟较高）');
     };
     net.onRelayError = (t) => toast(t);
     net.onClose = () => {
@@ -946,7 +948,7 @@ async function joinRoom() {
       cleanupToMenu();
     };
     await net.guestConnect();
-    net.startPing(); // 中继模式下保活延迟测量
+    net.startPing(); // 中继模式下也要保活延迟测量（直连场景重复调用无副作用）
   } catch (e) {
     toast('加入失败：' + e.message);
   }
@@ -985,7 +987,7 @@ function cleanupToMenu() {
 // 构建一致性守卫：HTML(meta) 与 main.js 的版本号不一致（SW旧缓存混搭）时，清SW与缓存并自愈刷新一次
 (() => {
   const META_BUILD = document.querySelector('meta[name="build"]')?.content || '';
-  const JS_BUILD = '20261214z6i';
+  const JS_BUILD = '20261214z6j';
   if (!META_BUILD || META_BUILD === JS_BUILD) return;
   let fixed = false;
   try { fixed = sessionStorage.getItem('build-fix') === JS_BUILD; } catch (e) {}
@@ -1083,7 +1085,7 @@ boot();
 
 // 菜单右下角版本徽标：便于核对当前实际运行的版本（随每次发版 bump）
 {
-  const v = '20261214z6i';
+  const v = '20261214z6j';
   const el = document.createElement('div');
   el.id = 'ver-badge';
   el.textContent = 'v' + v;
