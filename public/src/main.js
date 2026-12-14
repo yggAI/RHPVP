@@ -1,9 +1,9 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261214z6e';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261214z6e';
-import { Renderer } from './render.js?v=20261214z6e';
-import { Net } from './net.js?v=20261214z6e';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261214z6e';
+import { CharacterSprite } from './sprite.js?v=20261214z6h';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261214z6h';
+import { Renderer } from './render.js?v=20261214z6h';
+import { Net } from './net.js?v=20261214z6h';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261214z6h';
 
 const $ = (id) => document.getElementById(id);
 const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), 'char-select': $('char-select'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
@@ -243,6 +243,7 @@ function lerpView(a, b, t) {
 }
 
 function startLoop() {
+  ensureBgLoop(); // 后台标签页兜底驱动（联机双方任一页面在后台也能推进对局）
   state.last = performance.now();
   cancelAnimationFrame(state.raf);
   const frame = (now) => {
@@ -266,6 +267,33 @@ function startLoop() {
     } catch (err) { console.error('frame error:', err); }
   };
   state.raf = requestAnimationFrame(frame);
+}
+
+/* 后台标签页兜底：页面不可见时 rAF 暂停，联机对局会停摆（对方页面看起来"死"了）。
+ * Worker 定时器不受标签页可见性节流：隐藏期间由它以固定节奏驱动同一套帧逻辑，
+ * 页面可见时仍由 rAF 驱动（onmessage 直接跳过，双驱动互不叠加）。 */
+function ensureBgLoop() {
+  if (state.bgWorker) return;
+  try {
+    state.bgWorker = new Worker(URL.createObjectURL(new Blob(
+      ['setInterval(()=>postMessage(1),16);'],
+      { type: 'text/javascript' },
+    )));
+    let bgLast = 0;
+    state.bgWorker.onmessage = () => {
+      if (!document.hidden || !state.match || state.finished) return;
+      const now = performance.now();
+      const dt = Math.min(0.25, (now - (bgLast || now - 16.7)) / 1000);
+      bgLast = now;
+      try {
+        update(dt, now);
+        state.renderer.update(dt);
+        const view = currentView();
+        if (view) state.renderer.draw(view, state.sprites, state.localIndex, dt);
+      } catch (err) { console.error('bg frame error:', err); }
+    };
+    document.addEventListener('visibilitychange', () => { bgLast = 0; });
+  } catch (e) { /* Worker 不可用：退化为后台暂停（原行为） */ }
 }
 
 /* 徽章归属：斗蛐蛐观战跟随CPU1/CPU2时显示对应CPU的技能与冷却；自由视角不显示EQ徽章 */
@@ -957,7 +985,7 @@ function cleanupToMenu() {
 // 构建一致性守卫：HTML(meta) 与 main.js 的版本号不一致（SW旧缓存混搭）时，清SW与缓存并自愈刷新一次
 (() => {
   const META_BUILD = document.querySelector('meta[name="build"]')?.content || '';
-  const JS_BUILD = '20261214z6e';
+  const JS_BUILD = '20261214z6h';
   if (!META_BUILD || META_BUILD === JS_BUILD) return;
   let fixed = false;
   try { fixed = sessionStorage.getItem('build-fix') === JS_BUILD; } catch (e) {}
@@ -1055,7 +1083,7 @@ boot();
 
 // 菜单右下角版本徽标：便于核对当前实际运行的版本（随每次发版 bump）
 {
-  const v = '20261214z6e';
+  const v = '20261214z6h';
   const el = document.createElement('div');
   el.id = 'ver-badge';
   el.textContent = 'v' + v;

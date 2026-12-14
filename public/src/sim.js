@@ -624,12 +624,11 @@ function stepPlayer(m, p, inp) {
         p.kick = 1;
       }
     } else if (ab && ab.kind === 'sweep') {
-      // E水晶扫射（究极仙人掌）：冷却10秒，2秒内向一个方向扇形扫射38发（0..45..0..-45..0，每发500伤害+50冻结值，150%大小）
+      // E水晶扫射（究极仙人掌）：冷却10秒，1秒内向一个方向扇形扫射38发（0..45..0..-45..0，每发500伤害+50冻结值，150%大小）
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能施放
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || 10;
-        p.sweep = buildSweep(ab.duration || 2, inp, p);
-        p.qWaves = 0;
+        p.sweepE = buildSweep(ab.duration || 1, inp, p); // E独立槽位：不覆盖进行中的Q扫射
         p.kick = 1;
       }
     } else if (ab) {
@@ -751,8 +750,8 @@ function stepPlayer(m, p, inp) {
       // Q水晶风暴（究极仙人掌）：冷却30秒，相当于4秒内发动2次E的扫射（当前波结束后立即发动第二波并重新捕捉鼠标方向）
       if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能施放
         p.qBuf = 0;
-        p.qCd = ult.cooldown || 30;
-        p.sweep = buildSweep(ult.duration || 2, inp, p);
+        p.qCd = ult.cooldown || 20;
+        p.sweepQ = buildSweep(ult.duration || 1, inp, p); // Q独立槽位：不覆盖进行中的E扫射
         p.qWaves = 1; // 剩余波数：当前波打完后自动开始第二波
         p.kick = 1;
       }
@@ -767,8 +766,10 @@ function stepPlayer(m, p, inp) {
       }
     }
     // 究极仙人掌：扫射进行中——冻结不暂停进行中的弹幕，死亡即终止；Q第二波在当前波结束后立即发动
-    if (p.sweep && !p.dead) {
-      const sw = p.sweep;
+    // 究极仙人掌：E/Q扫射独立槽位各自推进（Q不会覆盖进行中的E）——冻结不暂停进行中的弹幕，死亡即终止
+    for (const sweepKey of ['sweepE', 'sweepQ']) {
+      const sw = p[sweepKey];
+      if (!sw || p.dead) continue;
       sw.tick -= DT;
       while (sw.tick <= 0 && sw.idx < SWEEP_ANGLES.length) {
         fireSweepShot(m, p, w, sw);
@@ -776,10 +777,10 @@ function stepPlayer(m, p, inp) {
         sw.tick += sw.iv;
       }
       if (sw.idx >= SWEEP_ANGLES.length) {
-        p.sweep = null;
-        if (p.qWaves > 0) { // Q：4秒内发动2次E扫射——第二波重新捕捉鼠标方向
+        p[sweepKey] = null;
+        if (sweepKey === 'sweepQ' && p.qWaves > 0) { // Q第二波：重新捕捉鼠标方向
           p.qWaves--;
-          p.sweep = buildSweep((w.ult && w.ult.duration) || 2, inp, p);
+          p.sweepQ = buildSweep((w.ult && w.ult.duration) || 1, inp, p);
         }
       }
     }

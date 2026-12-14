@@ -29,6 +29,7 @@ export class Net {
     this.relayMode = false;
     this.relayTimer = null;
     this.relayErrs = 0;
+    this.inputResend = 0;
     this.rLast = { input: null, inputKey: '', snap: null, snapKey: '', pingMsg: null, fx: null };
   }
 
@@ -152,6 +153,9 @@ export class Net {
 
   stopRelay() {
     clearInterval(this.relayTimer);
+    clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    this.inputResend = 0;
     this.relayTimer = null;
     this.rLast = { input: null, inputKey: '', snap: null, snapKey: '', pingMsg: null, fx: null };
   }
@@ -162,7 +166,9 @@ export class Net {
     const batch = []; // 每拍最多一次 HTTP POST：输入+快照+ping 合并为一个信令，降低服务端指令量
     if (r.input) {
       const k = JSON.stringify(r.input);
-      if (k !== r.inputKey) { r.inputKey = k; batch.push(r.input); }
+      if (k !== r.inputKey || ++this.inputResend >= 5) { // 未变化也每约1秒兜底重发（防丢失导致按键卡死）
+        r.inputKey = k; this.inputResend = 0; batch.push(r.input);
+      }
     }
     if (r.snap) {
       const k = r.snap.tick ?? 0;
@@ -194,7 +200,16 @@ export class Net {
     if (!this.relayMode) return;
     // 中继模式：高频消息（输入/快照/ping）只保留最新一份，按节拍合并发送；其余立即转发
     const r = this.rLast;
-    if (msg.t === 'input') r.input = msg;
+    if (msg.t === 'input') {
+      // 新按下沿（点按攻击/跳/闪避/技能/方向）立即转发：避免合并窗口内按下+松开被去重吞掉
+      // （松开沿走正常节拍：房主侧按住至松开，仿真边沿只触发一次，行为与本地一致）
+      const ACTION_BITS = ['left', 'right', 'jump', 'shoot', 'dodge', 'ability', 'q'];
+      const prev = r.input;
+      const newPress = ACTION_BITS.some((k) => msg[k] && !(prev && prev[k]));
+      r.input = msg;
+      if (newPress) this.flush();
+      return;
+    }
     else if (msg.t === 'snap') r.snap = msg;
     else if (msg.t === 'fx') r.fx = msg;
     else if (msg.t === 'ping' || msg.t === 'pong') r.pingMsg = msg;
@@ -202,7 +217,8 @@ export class Net {
   }
 
   startPing() {
-    setInterval(() => {
+    clearInterval(this.pingTimer);
+    this.pingTimer = setInterval(() => {
       if (this.relayMode) this.send({ t: 'ping', id: performance.now() });
     }, 2000);
   }
