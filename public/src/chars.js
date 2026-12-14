@@ -125,6 +125,27 @@ export const CHARACTERS = [
       { id: 'golden', name: '皮肤', file: '/assets/ref/cattail1.png' },
     ],
   },
+  {
+    id: 'ultimatecactus',
+    name: '究极仙人掌',
+    subtitle: 'ULTIMATE CACTUS',
+    weapon: {
+      type: 'auto', dmg: 500, cooldown: 1.5, bullet: 'cactus', freezeAdd: 50, // 普攻：1.5秒一发水晶尖刺（500伤害+50冻结值）
+      ai: { prefDist: 340, prefRange: 110 },
+      // E水晶扫射：1秒内向一个方向0..45..0..-45..0共38发（每发500伤害+50冻结值，大小为普通子弹150%）
+      ability: { kind: 'sweep', cooldown: 10, startCd: 10, duration: 1, dmg: 500, freezeAdd: 50, bullet: 'cactus' },
+      // Q水晶风暴：冷却20秒，相当于2秒内发动2次E的扫射（每波1秒）
+      ult: { kind: 'sweepq', cooldown: 20, startCd: 20, duration: 1, dmg: 500, freezeAdd: 50, bullet: 'cactus' },
+    },
+    codex: {
+      attack: '水晶尖刺：每 1.5 秒发射一发水晶尖刺子弹，直指鼠标方向（伤害 500，命中附加 50 点【冻结值】）。长按普攻键可自动连续发射。',
+      ability: '水晶扫射（E）：冷却 10 秒（开局即进入 10 秒冷却），向施放时瞄准的方向进行扇形扫射：角度沿 0°→45°→0°→-45°→0° 变化（顶点处停顿双发），1 秒内共发射 38 发水晶尖刺，每发伤害 500、大小为普通子弹的 150%，命中附加 50 点【冻结值】。扫射进行中不受冻结影响。',
+      ult: '水晶风暴（Q）：冷却 20 秒（开局即进入 20 秒冷却，非充能制），相当于 2 秒内发动 2 次 E 技能的扫射：第一波 1 秒打完后立即开始第二波（每波发动时重新捕捉鼠标方向），子弹规格与 E 相同。',
+    },
+    skins: [
+      { id: 'classic', name: '经典', file: '/assets/ref/ultimatecactus.png' },
+    ],
+  },
 ];
 
 export function loadImage(src) {

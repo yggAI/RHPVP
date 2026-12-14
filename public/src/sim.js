@@ -22,7 +22,7 @@ const PW = 24;      // half width (hitbox is slightly narrower than the 70px rin
 const PH = 63;      // height (matches the ring diameter)
 const BULLET_SPEED = 980;
 const RING_R = 34.75; // 植物光环半径（与 sprite.js: TARGET_MAX/2 + RING_PAD 一致）
-export const BULLET_TYPES = ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor', 'cattail'];
+export const BULLET_TYPES = ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor', 'cattail', 'cactus'];
 const SPRUCE_TICK_CR = 18;      // 杉叶子弹接触判定半径（贴图36.75的一半）
 const SPRUCE_TRACK_R = 150;     // 追踪子弹索敌半径：自身半径150像素内有敌人则追踪
 const FREEZE_DUR = 1.5;         // 【冻结】持续1.5秒
@@ -242,6 +242,38 @@ function applyTickFields(w, bullet) {
   return bullet;
 }
 
+/** 究极仙人掌扫射角度序列：0..45 → 45,40..0（顶点双发）→ -5..-45 → -40..0，共38发 */
+export const SWEEP_ANGLES = (() => {
+  const a = [];
+  for (let x = 0; x <= 45; x += 5) a.push(x);            // 0..45（10发）
+  a.push(45); for (let x = 40; x >= 0; x -= 5) a.push(x); // 45,40..0（10发，顶点停顿双发）
+  for (let x = -5; x >= -45; x -= 5) a.push(x);           // -5..-45（9发）
+  for (let x = -40; x <= 0; x += 5) a.push(x);            // -40..0（9发）
+  return a; // 10+10+9+9 = 38
+})();
+
+/** 建立扫射状态：duration 秒内均速打完38发，基准方向在发动瞬间捕捉鼠标 */
+function buildSweep(dur, inp, p) {
+  let base = p.facing > 0 ? 0 : Math.PI;
+  const sy = p.y - RING_R;
+  if (Number.isFinite(inp.mx) && Number.isFinite(inp.my)) base = Math.atan2(inp.my - sy, inp.mx - p.x);
+  return { idx: 0, tick: 0, iv: dur / SWEEP_ANGLES.length, base };
+}
+
+/** 扫射单发：自光环圆心按 基准角+序列角 发射水晶尖刺（150%大小，500伤害+50冻结值） */
+function fireSweepShot(m, p, w, sw) {
+  const ab = w.ability || {};
+  const ang = sw.base + (SWEEP_ANGLES[sw.idx] * Math.PI) / 180;
+  m.bullets.push({
+    x: p.x, y: p.y - RING_R,
+    vx: Math.cos(ang) * BULLET_SPEED, vy: Math.sin(ang) * BULLET_SPEED,
+    owner: p.i, life: 1.25, dmg: ab.dmg || 500, bt: ab.bt, r: 14, sz: 36.75,
+    freezeAdd: ab.freezeAdd != null ? ab.freezeAdd : 50, // 每发附加50冻结值
+  });
+  m.fx.push({ t: 'muzzle', x: p.x, y: p.y - RING_R, dir: Math.sign(Math.cos(ang)) || p.facing });
+  p.kick = 1;
+}
+
 /** 单发出膛：自植物光环圆心射向鼠标指针（isFin 为末发；大毁灭连射时该发为大毁灭弹） */
 function fireShot(m, p, w, isFin, inp) {
   p.kick = 1;
@@ -281,6 +313,7 @@ function fireShot(m, p, w, isFin, inp) {
     bullet.cr = SPRUCE_TICK_CR;
     bullet.tickT = 0;
   }
+  if (w.freezeAdd && !bullet.tick) bullet.freezeAdd = w.freezeAdd; // 究极仙人掌：普攻命中附加50冻结值
   if (w.track && !bullet.tick) bullet.track = true; // 魔法猫尾草：连发型【追踪子弹】（150像素索敌，命中即消失）
   m.bullets.push(bullet);
   m.fx.push({ t: 'muzzle', x: sx, y: sy, dir: Math.sign(vx) || p.facing });
@@ -590,6 +623,15 @@ function stepPlayer(m, p, inp) {
         m.fx.push({ t: 'muzzle', x: p.x, y: p.y - RING_R, dir: Math.sign(a.ax) || p.facing });
         p.kick = 1;
       }
+    } else if (ab && ab.kind === 'sweep') {
+      // E水晶扫射（究极仙人掌）：冷却10秒，2秒内向一个方向扇形扫射38发（0..45..0..-45..0，每发500伤害+50冻结值，150%大小）
+      if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能施放
+        p.abilityBuf = 0;
+        p.abilityCd = ab.cooldown || 10;
+        p.sweep = buildSweep(ab.duration || 2, inp, p);
+        p.qWaves = 0;
+        p.kick = 1;
+      }
     } else if (ab) {
       const ivTicks = Math.max(1, Math.round((ab.interval || 0.15) / DT));
       if (p.abilityQueue > 0) {
@@ -705,6 +747,15 @@ function stepPlayer(m, p, inp) {
         });
         p.kick = 1;
       }
+    } else if (ult && ult.kind === 'sweepq') {
+      // Q水晶风暴（究极仙人掌）：冷却30秒，相当于4秒内发动2次E的扫射（当前波结束后立即发动第二波并重新捕捉鼠标方向）
+      if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能施放
+        p.qBuf = 0;
+        p.qCd = ult.cooldown || 30;
+        p.sweep = buildSweep(ult.duration || 2, inp, p);
+        p.qWaves = 1; // 剩余波数：当前波打完后自动开始第二波
+        p.kick = 1;
+      }
     } else if (p.qBuf > 0 && ult && p.qCharges >= ult.minCharges && p.qLockT <= 0 && p.qLockAnim <= 0 && !frozen) { // 完全冰冻中不能攻击
       p.qBuf = 0;
       const foe = m.players[1 - p.i];
@@ -713,6 +764,23 @@ function stepPlayer(m, p, inp) {
         p.qCharges = 0;
         p.qLockT = ult.delay || 1; // 准心追踪，动画与强化E一致
         p.qLockAnim = 0;
+      }
+    }
+    // 究极仙人掌：扫射进行中——冻结不暂停进行中的弹幕，死亡即终止；Q第二波在当前波结束后立即发动
+    if (p.sweep && !p.dead) {
+      const sw = p.sweep;
+      sw.tick -= DT;
+      while (sw.tick <= 0 && sw.idx < SWEEP_ANGLES.length) {
+        fireSweepShot(m, p, w, sw);
+        sw.idx++;
+        sw.tick += sw.iv;
+      }
+      if (sw.idx >= SWEEP_ANGLES.length) {
+        p.sweep = null;
+        if (p.qWaves > 0) { // Q：4秒内发动2次E扫射——第二波重新捕捉鼠标方向
+          p.qWaves--;
+          p.sweep = buildSweep((w.ult && w.ult.duration) || 2, inp, p);
+        }
       }
     }
     if (p.qLockT > 0) {
@@ -982,6 +1050,13 @@ function stepBullets(m) {
               cattailHit(m, m.players[b.owner], b);
               p.hurtTimer = 0.22;
               if (!p.dummy) { p.vx += Math.sign(b.vx) * 60; p.vy = Math.min(p.vy, -140); } // 木桩不移动：免击退
+              if (b.freezeAdd) { // 一次性弹附加冻结值（究极仙人掌水晶尖刺：每发+50）
+                p.fz = (p.fz || 0) + b.freezeAdd;
+                if (p.fz > (p.fzCrit || 500) && p.fzT <= 0) {
+                  p.fzT = FREEZE_DUR;                  // 超过冻结临界：冻结1.5秒
+                  p.fzCrit = (p.fzCrit || 500) + 100;  // 每【冻结】一次临界+100
+                }
+              }
               const owner = m.players[b.owner];
               if (owner && owner.qCharges !== undefined) owner.qCharges++; // 普攻命中积攒1点Q充能（无上限）
               m.fx.push({ t: 'hit', x: b.x, y: b.y, dir: Math.sign(b.vx) });
@@ -1233,7 +1308,7 @@ export function aiInput(m, me) {
   me.qDelay = Math.max(0, (me.qDelay || 0) - DT);
   // Q备射条件：新星/永冻霜叶/杨桃流星冷却好即备射；自爆型敌人进入爆炸半径(400)内；充能型充能足够
   // 冻结期间不备射（同上，避免解冻后Q永远施放不出）
-  const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' || ab.ult.kind === 'dronstate' ? (me.qCd || 0) <= 0
+  const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' || ab.ult.kind === 'dronstate' || ab.ult.kind === 'sweepq' ? (me.qCd || 0) <= 0
     : ab.ult.kind === 'selfblast' ? Math.hypot(dx, dy) < 380
     : me.qCharges >= ab.ult.minCharges);
   if (!qReady) {

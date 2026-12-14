@@ -4,7 +4,7 @@
  *  - 静态资源（js/css/图标/manifest）缓存优先（版本化缓存名，新版本部署后自动重建）
  *  - API（/api/）与跨源请求不缓存
  */
-const VERSION = '20261213z5j';
+const VERSION = '20261214z6e';
 const CACHE = `ga-static-${VERSION}`;
 
 const ASSETS = [
@@ -15,6 +15,7 @@ const ASSETS = [
   'assets/ref/sprucebullet.png', 'assets/ref/ultimatestar.png', 'assets/ref/ultimatestar1.png',
   'assets/ref/starmeteor.png', 'assets/ref/dummy.png',
   'assets/ref/cattail.png', 'assets/ref/cattail1.png', 'assets/ref/cattail-fly.png', 'assets/ref/cattail-bullet.png',
+  'assets/ref/ultimatecactus.png', 'assets/ref/cactusb.png', // 究极仙人掌：角色贴图与水晶尖刺子弹
 ];
 
 const CORE = [

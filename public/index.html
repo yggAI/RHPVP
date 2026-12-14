@@ -6,7 +6,8 @@
 <meta name="theme-color" content="#0c0e12" />
 <meta name="description" content="究极植物PVP：2D平台对战射击，支持练习、斗蛐蛐观战与实时联机1v1。" />
 <title>究极植物 PVP · 2D 平台对战</title>
-<link rel="stylesheet" href="/styles.css?v=20261213z5j" />
+<link rel="stylesheet" href="/styles.css?v=20261214z6e" />
+  <meta name="build" content="20261214z6e" />
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
 <link rel="apple-touch-icon" href="/icons/icon-180.png" />
@@ -28,7 +29,8 @@
         <h1 class="logo">究极植物<span>PVP</span></h1>
         <p class="tagline">选角色与皮肤 · 1v1 实时平台对战</p>
         <div class="menu-actions">
-          <button id="btn-create" class="btn primary">创建房间</button>
+          <button id="btn-charselect" class="btn primary">选择角色</button>
+          <button id="btn-create" class="btn">创建房间</button>
           <button id="btn-practice" class="btn">单人练习</button>
           <button id="btn-dummy" class="btn">木桩模式</button>
           <button id="btn-cricket" class="btn">斗蛐蛐</button>
@@ -41,15 +43,19 @@
         <p class="hint">创建房间后把 4 位房间码发给朋友，双方在线即可开战。</p>
       </div>
 
-      <div class="char-picker">
-        <div class="char-tabs" id="char-tabs"></div>
-        <div class="char-preview"><img id="char-preview" alt="" /></div>
-        <div class="char-name" id="char-name">DOOM</div>
-        <div class="char-sub" id="char-sub">GATLING PEA</div>
-        <div class="skin-row" id="skin-row"></div>
-        <p class="picker-hint">点击角色名切换角色 · 点击小图切换皮肤</p>
-      </div>
+      <p class="menu-char-hint">当前角色：<b id="menu-char-name"></b></p>
       <button id="btn-codex" class="btn ghost codex-btn">植物图鉴</button>
+    </section>
+
+    <section id="char-select" class="screen">
+      <div class="panel menu-panel">
+        <h1 class="logo">选择<span>角色</span></h1>
+        <p class="tagline">点击卡片选择角色 · 卡片内可切换皮肤</p>
+        <div class="char-grid" id="char-grid"></div>
+        <div class="menu-actions">
+          <button id="btn-charselect-back" class="btn ghost">返回</button>
+        </div>
+      </div>
     </section>
     <section id="codex" class="screen">
       <div class="panel codex-panel">
@@ -155,6 +161,6 @@
     <div id="toast"></div>
     </div>
   </div>
-  <script type="module" src="/src/main.js?v=20261213z5j"></script>
+  <script type="module" src="/src/main.js?v=20261214z6e"></script>
 </body>
 </html>

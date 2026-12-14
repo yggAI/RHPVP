@@ -1,15 +1,20 @@
 /** App shell: menu, lobby, game loop, host/guest wiring. */
-import { CharacterSprite } from './sprite.js?v=20261213z5j';
-import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261213z5j';
-import { Renderer } from './render.js?v=20261213z5j';
-import { Net } from './net.js?v=20261213z5j';
-import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261213z5j';
+import { CharacterSprite } from './sprite.js?v=20261214z6e';
+import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars.js?v=20261214z6e';
+import { Renderer } from './render.js?v=20261214z6e';
+import { Net } from './net.js?v=20261214z6e';
+import { createMatch, stepMatch, snapshot, aiInput, DT, ARENA, MAX_HP } from './sim.js?v=20261214z6e';
 
 const $ = (id) => document.getElementById(id);
-const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
+const screens = { menu: $('menu'), 'cpu-pick': $('cpu-pick'), 'char-select': $('char-select'), codex: $('codex'), lobby: $('lobby'), hud: $('hud'), result: $('result'), settings: $('settings') };
 
 function show(name) {
   for (const k of Object.keys(screens)) screens[k].classList.toggle('active', k === name);
+  const direct = $(name); // 兜底：映射遗漏的新页面也能正常显示
+  if (direct && direct.classList.contains('screen') && !screens[name]) {
+    document.querySelectorAll('.screen.active').forEach((el) => { if (el !== direct) el.classList.remove('active'); });
+    direct.classList.add('active');
+  }
 }
 
 function toast(msg, ms = 2200) {
@@ -318,7 +323,7 @@ function update(dt, now) {
       const me = myView && myView.players[bi];
       if (w && w.ult && me) {
         qB.style.display = '';
-        if (w.ult.kind === 'nova' || w.ult.kind === 'selfblast' || w.ult.kind === 'spruceQ' || w.ult.kind === 'starmeteor' || w.ult.kind === 'dronstate') {
+        if (w.ult.kind === 'nova' || w.ult.kind === 'selfblast' || w.ult.kind === 'spruceQ' || w.ult.kind === 'starmeteor' || w.ult.kind === 'dronstate' || w.ult.kind === 'sweepq') {
           // 冷却制Q（樱桃新星15秒 / 毁灭菇自爆15秒 / 永冻霜叶20秒 / 杨桃流星20秒）：显示剩余秒数
           const cd = Math.max(0, me.qd || 0);
           const ready = cd <= 0.05;
@@ -562,39 +567,45 @@ function saveSelection() {
   localStorage.setItem('ga.skin', String(selection.skin));
 }
 
-function renderCharPicker() {
-  const tabs = $('char-tabs');
-  tabs.innerHTML = '';
+/* ---------------- character select page ---------------- */
+const selSkins = JSON.parse(localStorage.getItem('ga.skins') || '{}'); // 每个角色记住上次选择的皮肤
+function saveSelSkins() { localStorage.setItem('ga.skins', JSON.stringify(selSkins)); }
+
+function updateMenuCharName() {
+  const el = $('menu-char-name');
+  if (el) el.textContent = CHARACTERS[selection.char].name + ' · ' + CHARACTERS[selection.char].subtitle;
+}
+
+function renderCharSelect() {
+  const grid = $('char-grid');
+  grid.innerHTML = '';
   CHARACTERS.forEach((c, i) => {
-    const b = document.createElement('button');
-    b.className = 'char-tab' + (i === selection.char ? ' active' : '');
-    b.textContent = c.name;
-    b.onclick = () => {
-      selection.char = i;
-      selection.skin = 0;
+    const curSkin = selSkins[c.id] != null ? selSkins[c.id] : 0;
+    const hasSkins = c.skins.length > 1;
+    const card = document.createElement('button');
+    card.className = 'char-card' + (i === selection.char ? ' active' : '');
+    card.innerHTML = `
+      <div class="cc-img"><img src="${c.skins[curSkin].file}" alt="" /></div>
+      <div class="cc-name">${c.name}</div>
+      <div class="cc-sub">${c.subtitle}</div>
+      ${hasSkins ? `<div class="cc-skins">${c.skins.map((sk, j) => `<span class="cs-thumb${j === curSkin ? ' on' : ''}" data-j="${j}" title="${sk.name}"><img src="${sk.file}" alt="" /></span>`).join('')}</div>` : ''}
+    `;
+    card.onclick = (e) => {
+      const th = e.target.closest('.cs-thumb');
+      if (th) { // 皮肤选项：切换该角色的皮肤，不离开页面
+        selSkins[c.id] = Number(th.dataset.j);
+        saveSelSkins();
+        renderCharSelect();
+        return;
+      }
+      selection.char = i; // 选中角色：记住其皮肤并返回主菜单
+      selection.skin = selSkins[c.id] != null ? selSkins[c.id] : 0;
       saveSelection();
-      renderCharPicker();
+      renderCharSelect();
+      updateMenuCharName();
+      show('menu');
     };
-    tabs.appendChild(b);
-  });
-
-  const c = CHARACTERS[selection.char];
-  $('char-preview').src = c.skins[selection.skin].file;
-  $('char-name').textContent = c.name;
-  $('char-sub').textContent = c.subtitle;
-
-  const row = $('skin-row');
-  row.innerHTML = '';
-  c.skins.forEach((sk, i) => {
-    const b = document.createElement('button');
-    b.className = 'skin-btn' + (i === selection.skin ? ' active' : '');
-    b.innerHTML = `<img src="${sk.file}" alt="" /><span>${sk.name}</span>`;
-    b.onclick = () => {
-      selection.skin = i;
-      saveSelection();
-      renderCharPicker();
-    };
-    row.appendChild(b);
+    grid.appendChild(card);
   });
 }
 
@@ -815,7 +826,7 @@ async function createRoom() {
 
     let startedSent = false;
     const doStart = () => {
-      if (startedSent) return; // 中继/直连交接时只发一次开局
+      if (startedSent) return; // 只发一次开局
       startedSent = true;
       const pi = net.peerInfo || {};
       startGame(selection.char, selection.skin, pi.guestChar ?? 0, pi.guestSkin ?? 0);
@@ -823,8 +834,7 @@ async function createRoom() {
     };
     net.onOpen = doStart;
     net.onRelay = () => {
-      $('lobby-status').textContent = '直连失败，已切换中继模式（延迟较高）';
-      doStart();
+      $('lobby-status').textContent = '中继模式：游戏消息经服务器转发（双方不建立直连）';
     };
     net.onRelayError = (t) => toast(t);
     net.onMessage = (msg) => {
@@ -900,8 +910,7 @@ async function joinRoom() {
       net.startPing();
     };
     net.onRelay = () => {
-      $('hud-wait-text').textContent = '直连失败，已切换中继模式（延迟较高）';
-      toast('直连失败，已切换中继模式（延迟较高）');
+      $('hud-wait-text').textContent = '中继模式：游戏消息经服务器转发（双方不建立直连）';
     };
     net.onRelayError = (t) => toast(t);
     net.onClose = () => {
@@ -909,7 +918,7 @@ async function joinRoom() {
       cleanupToMenu();
     };
     await net.guestConnect();
-    net.startPing(); // 中继模式下也要保活延迟测量（直连场景重复调用无副作用）
+    net.startPing(); // 中继模式下保活延迟测量
   } catch (e) {
     toast('加入失败：' + e.message);
   }
@@ -945,6 +954,20 @@ function cleanupToMenu() {
 }
 
 /* ---------------- boot ---------------- */
+// 构建一致性守卫：HTML(meta) 与 main.js 的版本号不一致（SW旧缓存混搭）时，清SW与缓存并自愈刷新一次
+(() => {
+  const META_BUILD = document.querySelector('meta[name="build"]')?.content || '';
+  const JS_BUILD = '20261214z6e';
+  if (!META_BUILD || META_BUILD === JS_BUILD) return;
+  let fixed = false;
+  try { fixed = sessionStorage.getItem('build-fix') === JS_BUILD; } catch (e) {}
+  if (fixed) return; // 已修复过仍不一致：放弃刷新避免死循环
+  try { sessionStorage.setItem('build-fix', JS_BUILD); } catch (e) {}
+  if (navigator.serviceWorker?.getRegistrations) navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister()));
+  if (window.caches?.keys) caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k))));
+  location.reload();
+})();
+
 async function boot() {
   input.init();
   state.renderer = new Renderer($('game'));
@@ -959,12 +982,16 @@ async function boot() {
   state.renderer.setBulletImage(await loadImage('/assets/ref/starmeteor.png'), 8); // 杨桃流星（750px自转）
   state.renderer.dummyImg = await loadImage('/assets/ref/dummy.png'); // 木桩·僵尸火红莲立绘
   state.renderer.setBulletImage(await loadImage('/assets/ref/cattail-bullet.png'), 9); // 魔法猫尾草尖刺子弹
+  state.renderer.setBulletImage(await loadImage('/assets/ref/cactusb.png'), 10); // 究极仙人掌水晶尖刺子弹
   state.renderer.droneImg = await loadImage('/assets/ref/cattail-fly.png'); // 僚机贴图
   state.renderer.setDoomBlastImage(await loadImage('/assets/fx/doom_blast.png')); // [毁灭菇爆炸]特效图（紫云高350px）
   state.renderer.lockImg = await loadImage('/assets/ref/crosshair.png'); // 狙击锁定准心
   state.renderer.heartImg = await loadImage('/assets/ref/accurate_heart.png'); // Q大招准心
   applyRoster(selection.char, selection.skin, selection.char === 0 ? 1 : 0, 0);
-  renderCharPicker();
+  renderCharSelect();
+  updateMenuCharName();
+  $('btn-charselect').addEventListener('click', () => { renderCharSelect(); show('char-select'); });
+  $('btn-charselect-back').addEventListener('click', () => show('menu'));
 
   window.__game = state;
   window.__input = input; // 调试/测试句柄
@@ -1028,7 +1055,7 @@ boot();
 
 // 菜单右下角版本徽标：便于核对当前实际运行的版本（随每次发版 bump）
 {
-  const v = '20261213z5j';
+  const v = '20261214z6e';
   const el = document.createElement('div');
   el.id = 'ver-badge';
   el.textContent = 'v' + v;

@@ -1,5 +1,5 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
-import { ARENA, PLATFORMS } from './sim.js?v=20261213z5j';
+import { ARENA, PLATFORMS } from './sim.js?v=20261214z6e';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
 const VIEW_W = 1600;
@@ -522,7 +522,12 @@ export class Renderer {
         ctx.rotate(ang);
         if (Math.cos(ang) < 0) ctx.scale(1, -1); // 向左飞时保持贴图正立
       }
-      ctx.drawImage(img, -size / 2, -size / 2, size, size);
+      if (bt === 10) {
+        const aspect = img.width / img.height; // 水晶尖刺原贴图为横长形（96x39）
+        ctx.drawImage(img, (-size * aspect) / 2, -size / 2, size * aspect, size); // 左右拉长：高不变宽按原比例
+      } else {
+        ctx.drawImage(img, -size / 2, -size / 2, size, size);
+      }
       ctx.restore();
       return;
     }
