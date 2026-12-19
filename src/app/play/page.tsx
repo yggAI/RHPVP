@@ -1,0 +1,117 @@
+'use client';
+
+/** 对局页：唯一持有 canvas 与引擎的页面。lobby/hud/result 是页内阶段（引擎驱动切换），
+ * 「返回菜单」由引擎 show('menu') 转成路由跳转。
+ * 查询参数即对局配置（数据经 URL 共享）：
+ *   ?mode=practice&cpu=<index>&diff=<normal|hard|inferno>
+ *   ?mode=dummy
+ *   ?mode=cricket&c1=<index>&d1=<diff>&c2=<index>&d2=<diff>
+ *   ?mode=host&code=<房间码>&token=<房主令牌>   （POST /api/room/create 已在菜单页完成）
+ *   ?mode=guest&code=<房间码>&token=<房客令牌>   （POST /api/room/join 已在菜单页完成）
+ */
+
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { initGame, GameApi, ScreenName, CricketCfg } from '@/game/engine';
+import { toast } from '@/lib/toast';
+import LobbyScreen from '@/components/game/LobbyScreen';
+import HudScreen from '@/components/game/HudScreen';
+import ResultScreen from '@/components/game/ResultScreen';
+import CamCtrl from '@/components/game/CamCtrl';
+import TouchControls from '@/components/game/TouchControls';
+
+function PlayInner() {
+  const router = useRouter();
+  const sp = useSearchParams();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const apiRef = useRef<GameApi | null>(null);
+  const [phase, setPhase] = useState<ScreenName>('hud'); // 实际只会是 lobby/hud/result
+  const [cam, setCam] = useState<number | 'free'>(0);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || apiRef.current) return;
+    const api = initGame(canvas, {
+      show: (s) => {
+        if (s === 'menu') { router.push('/'); return; } // 返回菜单 = 离开对局页
+        setPhase(s);
+      },
+      toast,
+    });
+    apiRef.current = api;
+
+    // 查询参数 → 模式分派
+    const mode = sp.get('mode');
+    try {
+      if (mode === 'host') {
+        api.hostRoom(sp.get('code') || '', sp.get('token') || '');
+      } else if (mode === 'guest') {
+        api.guestJoin(sp.get('code') || '', sp.get('token') || '');
+      } else if (mode === 'dummy') {
+        api.startDummy();
+      } else if (mode === 'practice') {
+        api.startPractice(Number(sp.get('cpu')), sp.get('diff') || 'hard');
+      } else if (mode === 'cricket') {
+        const cfg: CricketCfg = {
+          c1: Number(sp.get('c1')) || 0,
+          d1: sp.get('d1') || 'hard',
+          c2: Number(sp.get('c2')) || 0,
+          d2: sp.get('d2') || 'hard',
+        };
+        api.startCricket(cfg);
+      } else {
+        router.replace('/');
+        return;
+      }
+    } catch (e: any) {
+      toast('进入对局失败：' + (e?.message || e));
+      router.replace('/');
+      return;
+    }
+
+    return () => {
+      apiRef.current?.dispose(); // 卸载：拆除会话（断网/停循环），引擎模块状态保留供下次挂载
+      apiRef.current = null;
+    };
+    // 挂载时按查询参数分派一次；依赖数组刻意为空
+  }, []);
+
+  const handleCam = (v: number | 'free') => { setCam(v); apiRef.current?.setCricketCam(v); };
+
+  return (
+    <div id="app" className="fixed inset-0 bg-[#07090c] text-[#e8ecf1] select-none">
+      <canvas ref={canvasRef} id="game-canvas" />
+
+      <div className="game-stage">
+        <LobbyScreen
+          visible={phase === 'lobby'}
+          toast={toast}
+          onLeave={() => apiRef.current?.cleanupToMenu()}
+        />
+
+        <HudScreen
+          visible={phase === 'hud'}
+          onDummyBack={() => apiRef.current?.cleanupToMenu()}
+        />
+
+        <CamCtrl cam={cam} onCam={handleCam} />
+
+        <ResultScreen
+          visible={phase === 'result'}
+          onRematch={() => apiRef.current?.rematch()}
+          onMenu={() => apiRef.current?.cleanupToMenu()}
+        />
+
+        <TouchControls />
+      </div>
+    </div>
+  );
+}
+
+export default function PlayPage() {
+  return (
+    <Suspense fallback={null}>
+      <PlayInner />
+    </Suspense>
+  );
+}

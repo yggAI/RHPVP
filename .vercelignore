@@ -1,8 +1,0 @@
-tmp/
-upload/
-download/
-scripts/
-node_modules/
-.env
-.env.local
-*.log
