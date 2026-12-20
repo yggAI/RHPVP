@@ -75,7 +75,7 @@ for (let t = 0; t < 60 && !turned; t++) {
 }
 ok(turned, '【追踪子弹】：全图追踪（无视索敌距离，弹道转向敌人）');
 
-// E磁场：施放后 magT=5，敌人在400px内每0.1秒受60伤害（先等开局10秒startCd）
+// E磁场：施放后 magT=5，敌人在600px内每0.1秒受20伤害（先等开局10秒startCd）
 for (let t = 0; t < 60 * 11 && me.abilityCd > 0; t++) stepMatch(m, [{ mx: foe.x, my: foe.y - 31.5 }, {}]);
 ok(me.abilityCd <= 0, 'E开局冷却结束（startCd 10）');
 foe.x = me.x + 200; // 磁场内
@@ -86,19 +86,19 @@ ok(me.magT > 4.9, `E施放进入5秒磁场（magT=${me.magT.toFixed(2)}）`);
 ok(me.abilityCd > 9.9, `E进入10秒冷却（${me.abilityCd.toFixed(1)}）`);
 for (let t = 0; t < 60 * 1.0; t++) stepMatch(m, [{}, {}]);
 const magDmg = ehp0 - foe.hp;
-ok(magDmg >= 540 && magDmg <= 660, `磁场(400px)每秒恰好10跳×60伤害（跨施放帧测得${magDmg}）`);
-ok(me.magR === 400, `磁场半径400（magR=${me.magR}）`);
+ok(magDmg >= 180 && magDmg <= 220, `磁场(600px)每秒恰好10跳×20伤害（跨施放帧测得${magDmg}）`);
+ok(me.magR === 600, `磁场半径600（magR=${me.magR}）`);
 // 磁场内普攻冷却0.5秒：等冷却就绪后射一轮，敌人在磁场内
 for (let t = 0; t < 60 * 1.2 && me.shootCd > 0; t++) stepMatch(m, [{ mx: foe.x, my: foe.y - 31.5 }, {}]);
 stepMatch(m, [{ shoot: true, mx: foe.x, my: foe.y - 31.5 }, {}]);
 ok(me.shootCd > 0.45 && me.shootCd <= 0.51, `磁场内普攻冷却0.5秒（${me.shootCd.toFixed(2)}）`);
-// 磁场内全图追踪：敌人在磁场内时，距星弹远超150px的星弹也转向敌人
-foe.x = me.x + 380; // 仍在400px磁场内
+// 磁场内全图追踪：敌人在磁场内时，距星弹远超150px的星弹先散射0.3秒、随后转向敌人
+foe.x = me.x + 380; // 仍在600px磁场内
 stepMatch(m, [{ shoot: true, mx: me.x + 1200, my: me.y - 31.5 }, {}]); // 鼠标故意指向别处
 for (let t = 0; t < 60 * 1.2 && me.shootCd > 0; t++) stepMatch(m, [{ mx: foe.x, my: foe.y - 31.5 }, {}]);
 stepMatch(m, [{ shoot: true, mx: me.x + 1200, my: me.y - 31.5 }, {}]);
 let fieldHomed = false;
-for (let t = 0; t < 30 && !fieldHomed; t++) {
+for (let t = 0; t < 45 && !fieldHomed; t++) { // 0.3秒散射期（18帧）结束后追踪激活
   stepMatch(m, [{ mx: me.x + 1200, my: me.y - 31.5 }, {}]);
   const s = m.bullets.find(b => b.phaseT != null && b.aimed);
   if (s) {
@@ -110,7 +110,7 @@ for (let t = 0; t < 30 && !fieldHomed; t++) {
     }
   }
 }
-ok(fieldHomed, '磁场内普攻全图追踪：星弹远处即转向敌人');
+ok(fieldHomed, '磁场内普攻全图追踪：星弹散射0.3秒后远处即转向敌人');
 // 敌人跑出磁场（先清掉仍在全图追踪的残留星弹：隔离测量）
 m.bullets.length = 0;
 foe.x = me.x + 1000;

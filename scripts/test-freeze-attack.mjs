@@ -23,7 +23,7 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS' : 'FAIL') + ' | ' + msg);
 {
   const m = createMatch(790, [CHARACTERS[1].weapon, CHARACTERS[2].weapon]);
   for (let t = 0; t < 200; t++) stepMatch(m, [{}, {}]);
-  for (let t = 0; t < 60 * 7 && m.players[0].abilityCd > 0; t++) stepMatch(m, [{}, {}]); // 等开局E冷却
+  for (let t = 0; t < 60 * 9 && m.players[0].abilityCd > 0; t++) stepMatch(m, [{}, {}]); // 等开局E冷却（7.5秒+余量）
   const c = m.players[0];
   c.y = 1500; // 抬高射手：避免向下偏移列碰地面消失干扰计数
   stepMatch(m, [{ ability: true, mx: 9999, my: c.y - 34.75 }, {}]); // 第1列出膛（3颗），剩余3列排队

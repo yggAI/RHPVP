@@ -533,9 +533,9 @@ export class Renderer {
     const ang = Math.atan2(vy || 0, vx || 1);
     const img = this.bulletImages[bt];
     if (img) {
-      // 大毁灭子弹200%（普攻大毁灭弹）；E毁灭菇弹经 sz 覆盖为普通子弹300%；樱桃弹150%、强化E巨型樱桃200%，普通弹24.5
+      // 大毁灭子弹200%（普攻大毁灭弹）；E毁灭菇弹经 sz 覆盖为普通子弹300%；樱桃弹150%、强化E巨型樱桃150%普通子弹大小（=樱桃弹尺寸），普通弹24.5
       // 星弹（bt7）按sz绘制36.75；流星（bt8）sz=750并自转
-      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : bt === 6 || bt === 7 ? 36.75 : bt === 9 ? 34 : 24.5);
+      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 36.75 : bt === 6 || bt === 7 ? 36.75 : bt === 9 ? 34 : 24.5);
       ctx.save();
       ctx.translate(x, y);
       if (bt === 6) {

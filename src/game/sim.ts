@@ -533,7 +533,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         // 敌人在【杨桃磁场】内：普攻冷却降为 fieldCooldown(0.5秒)，否则正常 cooldown(1秒)
         const foe = m.players[1 - p.i];
         const foeInField = !!(foe && !foe.dead && (p.magT || 0) > 0
-          && Math.hypot(foe.x - p.x, foe.y - p.y) <= (p.magR || 400));
+          && Math.hypot(foe.x - p.x, foe.y - p.y) <= (p.magR || 600));
         p.shootCd = foeInField ? (w.fieldCooldown || w.cooldown) : w.cooldown;
         fireStarFan(m, p, w);
       }
@@ -594,18 +594,22 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
             foe.hp = Math.max(0, foe.hp - (ab.dmg || 1000));
             recordDummy(m, foe, ab.dmg || 1000);
             cattailHit(m, p);
-            foe.hurtTimer = 0.22;
+            foe.hurtTimer = 0.11;
             p.qCharges++; // E命中积攒1点Q充能
             m.fx.push({ t: 'lockhit', x: foe.x, y: foe.y - 34.75, dir: 0 });
           }
         }
       }
     } else if (ab && ab.kind === 'heal') {
-      // E寒霜回涌（究极杉叶）：5秒冷却，消耗全部能量，恢复等量血量的2倍（每点能量回2点血）
+      // E寒霜回涌（究极杉叶）：5秒冷却，消耗全部能量，恢复等量血量的2倍（每点能量回2点血）；
+      // 并为Q减少 ceil(消耗能量/200) 秒冷却（剩余冷却降为负数则立刻冷却完成）
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || 5;
-        const amt = Math.floor(p.energy || 0) * 2; // 回血量翻倍
+        const energySpent = Math.floor(p.energy || 0);
+        const amt = energySpent * 2; // 回血量翻倍
+        const qCut = Math.ceil(energySpent / 200); // Q冷却减少秒数：充能(能量)/200向上取整
+        p.qCd = Math.max(0, (p.qCd || 0) - qCut); // 剩余冷却降为负数则取0（立刻冷却完成）
         if (amt > 0) {
           p.energy = 0;
           p.hp = Math.min(MAX_HP, p.hp + amt);
@@ -613,12 +617,12 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         }
       }
     } else if (ab && ab.kind === 'magnetfield') {
-      // E杨桃磁场：10秒冷却，自身周围400px磁场持续5秒（随自身移动），敌人在场内每0.1秒受60伤害
+      // E杨桃磁场：10秒冷却，自身周围600px磁场持续5秒（随自身移动），敌人在场内每0.1秒受20伤害
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || 10;
         p.magT = ab.duration || 5;
-        p.magR = ab.radius || 400;
+        p.magR = ab.radius || 600;
         p.magTick = 0;
         p.kick = 1;
       }
@@ -821,7 +825,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
           foe.hp = Math.max(0, foe.hp - p.qDmg);
           recordDummy(m, foe, p.qDmg);
           cattailHit(m, p);
-          foe.hurtTimer = 0.22;
+          foe.hurtTimer = 0.11;
           m.fx.push({ t: 'lockhit', x: foe.x, y: foe.y - 34.75, dir: 0 });
           m.fx.push({ t: 'lockbig', x: foe.x, y: foe.y - 34.75, dir: 0 });
         }
@@ -830,7 +834,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
     }
   }
 
-  // 杨桃磁场：生效期间敌人在自身周围400px内每0.1秒受60伤害（磁场随自身移动）
+  // 杨桃磁场：生效期间敌人在自身周围600px内每0.1秒受20伤害（磁场随自身移动；伤害取技能配置tickDmg）
   if (p.magT > 0) {
     p.magT -= DT;
     p.magTick -= DT;
@@ -842,12 +846,13 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         const nx = Math.max(foe2.x - PW, Math.min(cx, foe2.x + PW));
         const ny = Math.max(foe2.y - PH, Math.min(cy, foe2.y));
         const dx = cx - nx, dy = cy - ny;
-        const mr = p.magR || 400;
+        const mr = p.magR || 600;
         if (dx * dx + dy * dy <= mr * mr) {
-          foe2.hp = Math.max(0, foe2.hp - 60);
-          recordDummy(m, foe2, 60);
+          const magDmg = (w.ability && w.ability.tickDmg) || 20;
+          foe2.hp = Math.max(0, foe2.hp - magDmg);
+          recordDummy(m, foe2, magDmg);
           cattailHit(m, p);
-          foe2.hurtTimer = 0.12;
+          foe2.hurtTimer = 0.06;
           m.fx.push({ t: 'magtick', x: foe2.x, y: foe2.y - 34.75, dir: 0 });
         }
       }
@@ -878,7 +883,7 @@ function summonDrone(m: Match, p: Player, life: number) {
     x: p.x,
     y: p.y - 34.75 - 200, // 头顶上方200像素
     state: 'fall',
-    fireT: 0.2, // 首轮齐射计时（0.2秒一轮）
+    fireT: 0.15, // 首轮齐射计时（0.15秒一轮）
     life: life || 3, // 僚机持续3秒
     dir: p.facing || 1, // 攻击方向（跟随主人移动趋势，随齐射更新；贴图与悬停侧同步）
   });
@@ -911,7 +916,7 @@ function fireDroneColumn(m: Match, d: any, ow: any) {
   m.fx.push({ t: 'muzzle', x: d.x, y: d.y, dir: d.dir });
 }
 
-/** 僚机更新：降落→跟随→每0.15秒水平齐射；主人冻结/死亡时不射击；寿命到消散 */
+/** 僚机更新：降落→跟随→每0.15秒齐射一列三发；主人冻结/死亡时不射击；寿命到消散 */
 function stepDrones(m: Match) {
   if (!m.drones || !m.drones.length) return;
   for (let i = m.drones.length - 1; i >= 0; i--) {
@@ -923,7 +928,7 @@ function stepDrones(m: Match) {
     if (d.state === 'fall') {
       d.y += 360 * DT; // 降落约0.55秒
       d.x += (Math.max(40, Math.min(ARENA.w - 40, ow.x)) - d.x) * Math.min(1, 6 * DT);
-      if (d.y >= ty) { d.state = 'hover'; d.fireT = 0.2; }
+      if (d.y >= ty) { d.state = 'hover'; d.fireT = 0.15; }
     } else {
       // 跟随：悬停在攻击方向一侧（随移动趋势同步）；贴墙时夹紧在场景内，避免僚机越界导致子弹出膛即被清除
       const tx = Math.max(40, Math.min(ARENA.w - 40, ow.x + (d.dir || ow.facing || 1) * 52));
@@ -933,7 +938,7 @@ function stepDrones(m: Match) {
       if (d.fireT <= 0) {
         // 僚机是自主单位：主人被完全冰冻时依然攻击（仅主人死亡/僚机寿命到期才停止）
         fireDroneColumn(m, d, ow);
-        d.fireT += 0.2;
+        d.fireT += 0.15;
       }
     }
   }
@@ -980,12 +985,14 @@ function stepBullets(m: Match) {
         sp = Math.hypot(b.vx, b.vy) || BULLET_SPEED; // 散射弹：无两段制，追踪时保持原弹速
       }
       let homing = false;
-      // 追踪：150像素索敌；究极杨桃磁场联动（b.basic 普攻星弹）：敌人在主人磁场内时全图追踪（无视距离）
+      // 追踪：150像素索敌；究极杨桃磁场联动（b.basic 普攻星弹）：敌人在主人磁场内时全图追踪（无视距离），
+      // 但先散射0.3秒（phaseT阶段保持扇形直线，否则5发出生即重叠），之后才转全图追踪
       if (b.track && foeS && !foeS.dead) {
         const dc = Math.hypot(b.x - foeS.x, b.y - (foeS.y - 31.5));
         const ow = m.players[b.owner];
         const foeInField = !!(b.basic && ow && (ow.magT || 0) > 0
-          && Math.hypot(foeS.x - ow.x, foeS.y - ow.y) <= (ow.magR || 400));
+          && (b.phaseT == null || b.phaseT <= 0) // 散射期（phaseT>0）不追踪；散射0.3秒结束后变为全图追踪
+          && Math.hypot(foeS.x - ow.x, foeS.y - ow.y) <= (ow.magR || 600));
         if (foeInField || dc <= SPRUCE_TRACK_R) {
           const dx = foeS.x - b.x, dy = (foeS.y - 31.5) - b.y, l = Math.hypot(dx, dy) || 1;
           b.vx = (dx / l) * sp; b.vy = (dy / l) * sp;
@@ -1031,7 +1038,7 @@ function stepBullets(m: Match) {
           foe.hp = Math.max(0, foe.hp - b.dmg);
           recordDummy(m, foe, b.dmg);
           cattailHit(m, m.players[b.owner], b);
-          foe.hurtTimer = 0.12;
+          foe.hurtTimer = 0.06;
           foe.fz = (foe.fz || 0) + (b.freezeAdd || 5); // 每0.1秒+5冻结值
           if (foe.fz > (foe.fzCrit || 500) && foe.fzT <= 0) {
             foe.fzT = FREEZE_DUR;      // 超过冻结临界：冻结3秒
@@ -1069,7 +1076,7 @@ function stepBullets(m: Match) {
               p.hp = Math.max(0, p.hp - b.dmg);
               recordDummy(m, p, b.dmg);
               cattailHit(m, m.players[b.owner], b);
-              p.hurtTimer = 0.22;
+              p.hurtTimer = 0.11;
               if (!p.dummy) { p.vx += Math.sign(b.vx) * 60; p.vy = Math.min(p.vy, -140); } // 木桩不移动：免击退
               m.fx.push({ t: 'hit', x: b.x, y: b.y, dir: Math.sign(b.vx) });
               doomBlast(m, b.x, b.y, b.owner);
@@ -1079,13 +1086,13 @@ function stepBullets(m: Match) {
               let hitDmg = b.dmg;
               const ow0 = m.players[b.owner];
               if (b.basic && ow0 && (ow0.magT || 0) > 0) {
-                const mr = ow0.magR || 400;
+                const mr = ow0.magR || 600;
                 if (Math.hypot(p.x - ow0.x, p.y - ow0.y) <= mr) hitDmg = b.dmg * 3;
               }
               p.hp = Math.max(0, p.hp - hitDmg);
               recordDummy(m, p, hitDmg);
               cattailHit(m, m.players[b.owner], b);
-              p.hurtTimer = 0.22;
+              p.hurtTimer = 0.11;
               if (!p.dummy) { p.vx += Math.sign(b.vx) * 60; p.vy = Math.min(p.vy, -140); } // 木桩不移动：免击退
               if (b.freezeAdd) { // 一次性弹附加冻结值（究极仙人掌水晶尖刺：每发+50）
                 p.fz = (p.fz || 0) + b.freezeAdd;
@@ -1124,7 +1131,7 @@ function doomBlast(m: Match, x: number, y: number, owner: number) {
       p.hp = Math.max(0, p.hp - DMG);
       recordDummy(m, p, DMG);
       cattailHit(m, m.players[owner]);
-      p.hurtTimer = 0.22;
+      p.hurtTimer = 0.11;
       m.fx.push({ t: 'hit', x: p.x, y: p.y - 34.75, dir: Math.sign(p.x - x) || 0 });
     }
   }
@@ -1142,7 +1149,7 @@ function starMeteorBlast(m: Match, x: number, y: number, owner: number, b: Bulle
       p.hp = Math.max(0, p.hp - b.blastDmg);
       recordDummy(m, p, b.blastDmg);
       cattailHit(m, m.players[b.owner], b);
-      p.hurtTimer = 0.22;
+      p.hurtTimer = 0.11;
       m.fx.push({ t: 'hit', x: p.x, y: p.y - 34.75, dir: Math.sign(p.x - x) || 0 });
     }
   }
@@ -1311,7 +1318,8 @@ export function aiInput(m, me) {
   }
 
   // 视野：与玩家距离小于视野半径（约一屏）才算"看到"；移动不受影响，攻击受视野限制
-  const VIEW_R = 950;
+  // 武器可经 ai.visionMul 调整视野倍率（狙击豌豆 1.3：视野950→1235，普攻判定范围同步扩大130%）
+  const VIEW_R = 950 * ((aiCfg && aiCfg.visionMul) || 1);
   const canSee = Math.hypot(dx, dy) < VIEW_R;
   // 攻击：看到玩家才开火（脉冲式按下，兼容点射型武器的触发边沿）；出手前随机反应延迟
   me.shootDelay = Math.max(0, (me.shootDelay || 0) - DT);
