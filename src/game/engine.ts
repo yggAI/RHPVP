@@ -250,6 +250,14 @@ function lerpView(a: any, b: any, t: number) {
   return out;
 }
 
+/* 本机视角的相机视野倍率：取本机角色武器 ai.visionMul（狙击豌豆1.3，玩家与CPU同规则，
+ * 相机取景窗口1600×900→2080×1170）；斗蛐蛐观战固定1（观战不缩放）。开局无对局数据时为1 */
+function visionMulNow() {
+  if (state.mode === 'cricket') return 1;
+  const w = state.match && state.match.weapons ? state.match.weapons[state.localIndex] : null;
+  return (w && w.ai && w.ai.visionMul) || 1;
+}
+
 function startLoop() {
   ensureBgLoop(); // 后台标签页兜底驱动
   state.last = performance.now();
@@ -264,6 +272,7 @@ function startLoop() {
       const view = currentView();
       if (view) {
         state.renderer!.cricket = state.mode === 'cricket'; // 斗蛐蛐观战：镜头可跟随CPU1/CPU2或自由移动
+        state.renderer!.visionMul = visionMulNow(); // 相机视野倍率随本机角色（狙击豌豆1.3）
         const tu = $('touch-ui');
         const showTouch = controls.mode === 'mobile' && !!state.match;
         const cricketFollow = state.mode === 'cricket' && state.renderer!.cricketCam !== 'free';
@@ -295,7 +304,10 @@ function ensureBgLoop() {
         update(dt, now);
         state.renderer!.update(dt);
         const view = currentView();
-        if (view) state.renderer!.draw(view, state.sprites, state.localIndex, dt);
+        if (view) {
+          state.renderer!.visionMul = visionMulNow(); // 后台帧同样按本机角色设置视野倍率
+          state.renderer!.draw(view, state.sprites, state.localIndex, dt);
+        }
       } catch (err) { console.error('bg frame error:', err); }
     };
     document.addEventListener('visibilitychange', () => { bgLast = 0; });

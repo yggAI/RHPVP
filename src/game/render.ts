@@ -57,6 +57,10 @@ export class Renderer {
     this.camX = 0;      // 相机左上角（世界坐标）
     this.camY = 0;
     this.camInit = false;
+    this.visionMul = 1;    // 目标视野倍率（狙击豌豆1.3：取景窗口放大30%），由引擎按本机角色每帧设置
+    this.visionZoom = 1;   // 当前视野倍率（向 visionMul 平滑过渡，避免开局突变）
+    this.vw = VIEW_W;      // 当前帧实际取景尺寸（世界单位，= VIEW_* × visionZoom）
+    this.vh = VIEW_H;
     this.flashFx = [];
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -168,25 +172,33 @@ export class Renderer {
 
   draw(state: View, sprites: Array<CharacterSprite | null>, localIndex: number, dt = 1 / 60) {
     const ctx = this.ctx;
+    // 视野倍率：狙击豌豆（ai.visionMul=1.3）取景窗口放大30%，scale 相应缩小（同屏显示更多世界）；
+    // 平滑过渡避免选角/回合重置时的画面突变。scale/offX/offY 每帧更新——鼠标→世界坐标换算（engine）自动跟随
+    this.visionZoom += ((this.visionMul || 1) - this.visionZoom) * Math.min(1, dt * 6);
+    const vw = (this.vw = VIEW_W * this.visionZoom);
+    const vh = (this.vh = VIEW_H * this.visionZoom);
+    this.scale = Math.min(this.canvas.width / vw, this.canvas.height / vh);
+    this.offX = (this.canvas.width - vw * this.scale) / 2;
+    this.offY = (this.canvas.height - vh * this.scale) / 2;
     const { scale, offX, offY } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#07090c';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
-    // 相机：平滑跟随本机植物；斗蛐蛐观战可跟随CPU1/CPU2或自由移动（WASD，主循环推动camX/camY），夹紧在地图边界内；视野大小不变
+    // 相机：平滑跟随本机植物；斗蛐蛐观战可跟随CPU1/CPU2或自由移动（WASD，主循环推动camX/camY），夹紧在地图边界内；视野大小随角色倍率变化
     let me = state.players[localIndex];
     if (this.cricket) {
       me = this.cricketCam === 'free' ? null : (state.players[this.cricketCam] || state.players[0]);
     }
     if (me) {
-      const tx = Math.max(0, Math.min(ARENA.w - VIEW_W, me.x - VIEW_W / 2));
-      const ty = Math.max(0, Math.min(ARENA.h - VIEW_H, me.y - VIEW_H / 2));
+      const tx = Math.max(0, Math.min(ARENA.w - vw, me.x - vw / 2));
+      const ty = Math.max(0, Math.min(ARENA.h - vh, me.y - vh / 2));
       if (!this.camInit) { this.camX = tx; this.camY = ty; this.camInit = true; }
       this.camX += (tx - this.camX) * Math.min(1, dt * 10);
       this.camY += (ty - this.camY) * Math.min(1, dt * 5);
     } else if (this.cricket && this.cricketCam === 'free') {
-      this.camX = Math.max(0, Math.min(ARENA.w - VIEW_W, this.camX));
-      this.camY = Math.max(0, Math.min(ARENA.h - VIEW_H, this.camY));
+      this.camX = Math.max(0, Math.min(ARENA.w - vw, this.camX));
+      this.camY = Math.max(0, Math.min(ARENA.h - vh, this.camY));
     }
 
     ctx.setTransform(scale, 0, 0, scale, offX, offY);
@@ -449,13 +461,14 @@ export class Renderer {
   drawEnemyIndicator(ctx: CanvasRenderingContext2D, state: View, localIndex: number) {
     const me = state.players[localIndex], foe = state.players[1 - localIndex];
     if (!me || !foe || foe.d) return;
-    const inView = foe.x > this.camX + 50 && foe.x < this.camX + VIEW_W - 50
-      && foe.y > this.camY + 50 && foe.y < this.camY + VIEW_H - 50;
+    const vw = this.vw || VIEW_W, vh = this.vh || VIEW_H; // 当前帧实际取景尺寸（随视野倍率变化）
+    const inView = foe.x > this.camX + 50 && foe.x < this.camX + vw - 50
+      && foe.y > this.camY + 50 && foe.y < this.camY + vh - 50;
     if (inView) return;
-    const cx = this.camX + VIEW_W / 2, cy = this.camY + VIEW_H / 2;
+    const cx = this.camX + vw / 2, cy = this.camY + vh / 2;
     const dx = foe.x - cx, dy = (foe.y - 40) - cy;
-    const tX = dx > 0 ? (this.camX + VIEW_W - 46 - cx) / dx : dx < 0 ? (this.camX + 46 - cx) / dx : Infinity;
-    const tY = dy > 0 ? (this.camY + VIEW_H - 46 - cy) / dy : dy < 0 ? (this.camY + 46 - cy) / dy : Infinity;
+    const tX = dx > 0 ? (this.camX + vw - 46 - cx) / dx : dx < 0 ? (this.camX + 46 - cx) / dx : Infinity;
+    const tY = dy > 0 ? (this.camY + vh - 46 - cy) / dy : dy < 0 ? (this.camY + 46 - cy) / dy : Infinity;
     const t = Math.min(tX, tY);
     if (!isFinite(t) || t <= 0) return;
     const ex = cx + dx * t, ey = cy + dy * t;
