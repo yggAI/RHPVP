@@ -1,13 +1,12 @@
 /** 游戏主控制器：由旧版 main.js 移植（Next.js + React 壳）。
  * 职责：输入聚合、对局循环（host/guest/practice/cricket/dummy）、联机接线、
- * 快照插值 + 本地预测、HUD 直写（沿用原 DOM id，由 React 渲染静态结构）。
+ * 快照插值、HUD 直写（沿用原 DOM id，由 React 渲染静态结构）。
  * 屏幕切换/提示通过 Shell 回调交回 React；引擎自身不感知 UI 框架。
  */
 import { CharacterSprite } from './sprite';
 import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars';
 import { Renderer } from './render';
 import { Net } from './net';
-import { createPred, predTick, predReconcile, PredState } from './pred';
 import { createMatch, stepMatch, snapshot, aiInput, DT, MAX_HP, Match } from './sim';
 import { readControlsMode, readSelection, writeControlsMode, writeSelection } from '@/lib/prefs';
 import { updateStageScale } from '@/lib/stage';
@@ -174,7 +173,6 @@ const state: any = {
   _hudSnapAt: 0,
   lastSend: 0,
   finished: false,
-  pred: null as PredState | null,
   fxAccum: [] as any[],
   cricketCfg: null as CricketCfg | null,
   pendingCpuChar: null as number | null,
@@ -446,7 +444,6 @@ function update(dt: number, now: number) {
       state.lastSend = now;
       state.net.send({ t: 'input', ...inp });
     }
-    if (state.pred) predTick(state.pred, inp, dt); // 本地预测：自己的角色即时响应输入
   }
 }
 
@@ -490,30 +487,13 @@ function updateHudFromSnap(s: any) {
   if (rl) rl.textContent = `ROUND ${s.round}`;
 }
 
-/* 本地预测视图覆盖：跟随模式用插值位置，预测模式用预测位置+平滑误差 */
-function predOverrideView(v: any) {
-  const P = state.pred;
-  if (!P || state.localIndex !== 1) return v;
-  const me = v.players[1];
-  if (!me) return v;
-  if (P.follow) {
-    P.x = me.x; P.y = me.y; P.vx = me.vx; P.vy = me.vy;
-  } else {
-    me.x = P.x + P.errX;
-    me.y = P.y + P.errY;
-    me.vx = P.vx; me.vy = P.vy;
-    me.f = P.facing;
-    me.og = !!P.onGround;
-  }
-  return v;
-}
-
+/* 本地预测已移除：房客渲染完全依赖快照插值（按到达时间平滑过渡） */
 function currentView() {
   const m = state.match;
   if (state.mode === 'guest') {
     const buf = state.snaps;
     if (buf.length === 0) return null;
-    if (buf.length === 1) return predOverrideView(viewFromSnap(buf[0].s));
+    if (buf.length === 1) return viewFromSnap(buf[0].s);
     // 按到达时间插值：渲染时刻落后最新快照约1.5×间隔（60Hz≈25ms），抖动自适应
     const latest = buf[buf.length - 1];
     const delay = Math.max(state.snapIv ? state.snapIv * 1.5 : 25, 20);
@@ -522,11 +502,11 @@ function currentView() {
     for (let i = buf.length - 1; i > 0; i--) {
       if (buf[i - 1].at <= renderT && buf[i].at >= renderT) { a = buf[i - 1]; b = buf[i]; break; }
     }
-    if (!a || !b) return predOverrideView(viewFromSnap(latest.s));
+    if (!a || !b) return viewFromSnap(latest.s);
     const span = b.at - a.at;
-    if (span <= 0 || span > 150) return predOverrideView(viewFromSnap(b.s));
+    if (span <= 0 || span > 150) return viewFromSnap(b.s);
     const t = Math.min(1, Math.max(0, (renderT - a.at) / span));
-    return predOverrideView(lerpView(viewFromSnap(a.s), viewFromSnap(b.s), t));
+    return lerpView(viewFromSnap(a.s), viewFromSnap(b.s), t);
   }
   return viewFromMatch(m);
 }
@@ -791,7 +771,6 @@ async function guestJoin(code: string, token: string) {
     state.localIndex = 1;
     state.finished = false;
     state.snaps = [];
-    state.pred = null;
     state.fxAccum = [];
     state.match = createMatch(0);
 
@@ -820,11 +799,6 @@ async function guestJoin(code: string, token: string) {
         state.snaps.push({ s: msg, at: now });
         if (state.snaps.length > 60) state.snaps.shift();
         if (now - (state._hudSnapAt || 0) > 100) { state._hudSnapAt = now; updateHudFromSnap(msg); }
-        const pm = msg.p && msg.p[state.localIndex];
-        if (state.localIndex === 1 && pm) {
-          if (!state.pred) state.pred = createPred(pm);
-          predReconcile(state.pred, pm, msg.phase);
-        }
       } else if (msg.t === 'fx') {
         if (msg.list && msg.list.length) state.renderer!.addFx(msg.list);
       } else if (msg.t === 'end') {
@@ -861,7 +835,6 @@ function resetForRematch() {
   state.snaps = [];
   state.fxAccum = [];
   state.acc = 0;
-  state.pred = null;
   show('hud');
   startLoop();
 }
@@ -882,7 +855,6 @@ function teardownSession() {
   state.match = null;
   state.mode = null;
   state.snaps = [];
-  state.pred = null;
   const hw = $('hud-wait');
   if (hw) hw.style.display = 'none';
   state.sprites.forEach((s) => { if (s) { s.roll = 0; s.flash = 0; } });

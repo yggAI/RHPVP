@@ -19,7 +19,7 @@ export const ARENA = { w: 3200, h: 1800, ground: 1720 }; // 4倍面积：宽高�
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
-// 运动学常量导出：客户端本地预测（pred.js）复刻同一套物理，必须保持单一来源
+// 运动学常量（本地预测已移除，仅供 sim 内部与外部参考使用）
 export const GRAVITY = 1800; // 原2400，降低25%
 export const MOVE_SPEED = 262.5; // 原350，降低25%
 export const ACCEL = 2250; // 原3000，随移速同步
