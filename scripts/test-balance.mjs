@@ -8,22 +8,41 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS' : 'FAIL') + ' | ' + msg);
 const CHERRY = 1, SNIPER = 2, SPRUCE = 3, CATTAIL = 5;
 const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
 
-// ===== 场景1：樱桃射手 E冷却7.5s / Q冷却17s / 强化E 900伤害 =====
+// ===== 场景1：樱桃射手 E冷却7s / Q冷却15s / 强化E 1200伤害·200%大小 =====
 {
   const m = createMatch(100, [CHARACTERS[CHERRY].weapon, { type: 'none' }]);
   for (let t = 0; t < 200; t++) stepMatch(m, [{}, {}]);
   const me = m.players[0];
-  // 200帧中192帧为倒计时（冷却不计），战斗阶段已走约0.13秒：剩余≈7.37
-  ok(me.abilityCd > 7.3 && me.abilityCd < 7.5, `樱桃E开局冷却7.5秒（剩余${me.abilityCd.toFixed(2)}，战斗阶段已走${(7.5 - me.abilityCd).toFixed(2)}秒）`);
-  ok(me.qCd > 16.8 && me.qCd < 17, `樱桃Q开局冷却17秒（剩余${me.qCd.toFixed(2)}）`);
+  // 200帧中192帧为倒计时（冷却不计），战斗阶段已走约0.13秒：剩余≈6.87
+  ok(me.abilityCd > 6.8 && me.abilityCd < 7, `樱桃E开局冷却7秒（剩余${me.abilityCd.toFixed(2)}，战斗阶段已走${(7 - me.abilityCd).toFixed(2)}秒）`);
+  ok(me.qCd > 14.8 && me.qCd < 15, `樱桃Q开局冷却15秒（剩余${me.qCd.toFixed(2)}）`);
   // 等Q就绪后施放Q：新星+刷新E+强化E标记
-  for (let t = 0; t < 60 * 18 && me.qCd > 0; t++) stepMatch(m, [{}, {}]);
+  for (let t = 0; t < 60 * 16 && me.qCd > 0; t++) stepMatch(m, [{}, {}]);
   stepMatch(m, [{ q: true, mx: me.x + 600, my: me.y - 31.5 }, {}]);
   ok(me.eEmpowered === true && me.abilityCd <= 0, 'Q新星释放：刷新E并进入强化E状态');
   stepMatch(m, [{ ability: true, mx: me.x + 600, my: me.y - 31.5 }, {}]);
   const bigs = m.bullets.filter(b => b.bt === CHERRY_BIG_BT && b.owner === 0);
   ok(bigs.length === 12, `强化E散射12发巨型樱桃弹（${bigs.length}）`);
-  ok(bigs.every(b => b.dmg === 900), `强化E每发900伤害（实测${bigs[0] && bigs[0].dmg}）`);
+  ok(bigs.every(b => b.dmg === 1200), `强化E每发1200伤害（实测${bigs[0] && bigs[0].dmg}）`);
+}
+
+// ===== 场景1b：毁灭菇机枪射手 Q冷却16s / 特殊状态8s / 状态中E冷却2.5s =====
+{
+  const m = createMatch(106, [CHARACTERS[0].weapon, { type: 'none' }]);
+  for (let t = 0; t < 200; t++) stepMatch(m, [{}, {}]);
+  const me = m.players[0];
+  ok(me.qCd > 15.8 && me.qCd < 16, `毁灭菇Q开局冷却16秒（剩余${me.qCd.toFixed(2)}）`);
+  for (let t = 0; t < 60 * 17 && me.qCd > 0; t++) stepMatch(m, [{}, {}]);
+  stepMatch(m, [{ q: true, mx: me.x + 500, my: me.y - 31.5 }, {}]);
+  ok(me.doomState > 7.9, `Q自爆进入8秒特殊状态（doomState=${me.doomState.toFixed(2)}）`);
+  ok(me.abilityCd <= 0, '下一次E无CD（Q施放立即刷新）');
+  // 特殊状态中无法普攻（doom bt1 弹不出膛；E的doomBig bt2 不受影响）
+  stepMatch(m, [{ shoot: true, mx: me.x + 500, my: me.y - 31.5 }, {}]);
+  ok(!m.bullets.some(b => b.owner === 0 && b.bt === BULLET_TYPES.indexOf('doom')), '特殊状态中无法普攻');
+  // 状态中E施放：冷却2.5秒
+  stepMatch(m, [{ ability: true, mx: me.x + 500, my: me.y - 31.5 }, {}]);
+  ok(Math.abs(me.abilityCd - 2.5) < 0.01, `特殊状态中E冷却2.5秒（${me.abilityCd.toFixed(2)}）`);
+  ok(m.bullets.some(b => b.owner === 0 && b.bt === BULLET_TYPES.indexOf('doomBig')), '状态中E正常发射大毁灭弹');
 }
 
 // ===== 场景2：云杉 E 为 Q 减少 ceil(能量/200) 秒冷却 =====

@@ -638,8 +638,8 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       // E毁灭菇弹：向鼠标方向发射一发大毁灭子弹（本体不造成伤害），命中敌人或弹道消失时于该处触发[毁灭菇爆炸]
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
-        // 特殊状态中E冷却降为2秒，否则7.5秒
-        p.abilityCd = (p.doomState > 0 && w.ult && w.ult.kind === 'selfblast') ? (w.ult.eCd || 2) : (ab.cooldown || 7.5);
+        // 特殊状态中E冷却降为2.5秒，否则5秒
+        p.abilityCd = (p.doomState > 0 && w.ult && w.ult.kind === 'selfblast') ? (w.ult.eCd || 2.5) : (ab.cooldown || 5);
         p.aimVec = aimUnit(p, inp);
         const a = p.aimVec;
         const sp = ab.speed || BULLET_SPEED;
@@ -703,12 +703,12 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         p.kick = 1;
       }
     } else if (ult && ult.kind === 'selfblast') {
-      // Q毁灭菇自爆：立即在自身处释放[毁灭菇爆炸]，并进入5秒特殊状态（无法普攻、E冷却降为1.5秒）；冷却15秒
+      // Q毁灭菇自爆：立即在自身处释放[毁灭菇爆炸]，并进入8秒特殊状态（无法普攻、E冷却降为2.5秒）；冷却16秒
       if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.qBuf = 0;
-        p.qCd = ult.cooldown || 17;
+        p.qCd = ult.cooldown || 16;
         doomBlast(m, p.x, p.y - 34.75, p.i);
-        p.doomState = ult.stateDur || 7;
+        p.doomState = ult.stateDur || 8;
         p.abilityCd = 0;          // 下一次E无CD：立即刷新E冷却，可马上施放
         p.burstLeft = 0;
         p.shootBuf = 0; // 特殊状态中无法普攻
@@ -718,7 +718,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       // 樱桃新星：360°均匀散射10发樱桃子弹（900伤害/150%）；随后立即刷新E冷却，下一次E为强化E（上下各角度1发共12发，1200/200%）
       if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.qBuf = 0;
-        p.qCd = ult.cooldown || 17;
+        p.qCd = ult.cooldown || 15;
         const n = ult.novaCount || 20;
         const sx = p.x, sy = p.y - RING_R;
         for (let i = 0; i < n; i++) {
