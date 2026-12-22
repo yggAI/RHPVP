@@ -71,12 +71,12 @@ for (let t = 0; t < 60 * 3.5; t++) {
 ok(casted, 'E施放进入扫射状态');
 ok(cdAtCast > 9.5 && cdAtCast <= 10, `E冷却10秒（施放时${cdAtCast.toFixed(1)}）`);
 ok(bulletLog.length === 38, `扫射共38发（实际${bulletLog.length}）`);
-ok(sweepFrames >= 55 && sweepFrames <= 66, `扫射历时约1秒（${(sweepFrames / 60).toFixed(2)}秒）`);
+ok(sweepFrames >= 85 && sweepFrames <= 96, `扫射历时约1.5秒（${(sweepFrames / 60).toFixed(2)}秒）`);
 const degs = bulletLog.map((b) => Math.round(Math.atan2(b.vy, b.vx) * RAD2DEG));
 ok(SWEEP_ANGLES.length === 38 && SWEEP_ANGLES[0] === 0 && SWEEP_ANGLES[9] === 45 && SWEEP_ANGLES[10] === 45 && SWEEP_ANGLES[37] === 0,
   '角度序列：0..45..45,40..0..-5..-45,-40..0（38个）');
 ok(degs.every((d, i) => Math.abs(d - SWEEP_ANGLES[i]) <= 1), `逐发角度匹配序列（偏差≤1°）`);
-ok(bulletLog.every((b) => b.dmg === 500 && b.sz === 36.75 && b.r === 14 && b.fz === 50), '规格：500伤害/150%大小(36.75)/+50冻结值');
+ok(bulletLog.every((b) => b.dmg === 500 && b.sz === 36.75 && b.r === 14 && b.fz === 35), '规格：500伤害/150%大小(36.75)/+35冻结值');
 ok(bulletLog.every((b) => Math.abs(Math.hypot(b.vx, b.vy) - 980) < 2), '弹速：普通子弹速度980');
 ok(!me3.sweepE && !me3.sweepQ, '扫射结束状态清空（E/Q槽位）');
 

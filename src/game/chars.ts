@@ -120,13 +120,13 @@ export const CHARACTERS: Character[] = [
     weapon: {
       type: 'burst', count: 2, dmg: 160, cooldown: 1.5, interval: 0.15, bullet: 'cattail', track: true, // 普攻：两连发追踪子弹（间隔0.15秒，每发160）
       ai: { prefDist: 300, prefRange: 100 },
-      ability: { kind: 'drone', cooldown: 10, startCd: 10 }, // E：召唤僚机（头顶200像素降落，随后每0.15秒水平齐射一列3发，持续6秒）
+      ability: { kind: 'drone', cooldown: 10, startCd: 10 }, // E：召唤僚机（头顶200像素降落，随后每0.15秒水平齐射一列3发，持续5秒）
       ult: { kind: 'dronstate', cooldown: 15, startCd: 15, stateDur: 8, hitsPer: 3 }, // Q：特殊状态8秒，每命中3次召唤一架僚机
     },
     codex: {
       attack: '猫尾连射：每 1.5 秒发射两发猫尾尖刺子弹（间隔 0.15 秒，每发 160 伤害），子弹类型为【追踪子弹】：若自身半径 150 像素范围内有敌人则追踪敌人攻击。长按普攻键可自动连续连射。',
-      ability: '魔法僚机（E）：冷却 10 秒（开局即进入 10 秒冷却），从自身头顶上方 200 像素处召唤一架僚机降落到自身高度并跟随，持续 3 秒。僚机每 0.15 秒向鼠标指针方向发射一列三个猫尾尖刺子弹（可斜向，垂直于弹道方向排列，每发 160 伤害，弹速为普通子弹的 150%）。主人被冻结时僚机仍会攻击。',
-      ult: '魔力共鸣（Q）：冷却 15 秒（开局即进入 15 秒冷却），进入 8 秒特殊状态（淡青光环）：期间任何攻击每命中敌人 3 次，召唤一架 E 技能同款僚机（同样持续 3 秒）。',
+      ability: '魔法僚机（E）：冷却 10 秒（开局即进入 10 秒冷却），从自身头顶上方 200 像素处召唤一架僚机降落到自身高度并跟随，持续 5 秒。僚机每 0.15 秒向鼠标指针方向发射一列三个猫尾尖刺子弹（可斜向，垂直于弹道方向排列，每发 160 伤害，弹速为普通子弹的 150%）。主人被冻结时僚机仍会攻击。',
+      ult: '魔力共鸣（Q）：冷却 15 秒（开局即进入 15 秒冷却），进入 8 秒特殊状态（淡青光环）：期间任何攻击每命中敌人 3 次，召唤一架 E 技能同款僚机（同样持续 5 秒）。',
     },
     skins: [
       { id: 'classic', name: '经典', file: '/assets/ref/cattail.png' },
@@ -140,18 +140,40 @@ export const CHARACTERS: Character[] = [
     weapon: {
       type: 'auto', dmg: 500, cooldown: 1.5, bullet: 'cactus', freezeAdd: 50, // 普攻：1.5秒一发水晶尖刺（500伤害+50冻结值）
       ai: { prefDist: 340, prefRange: 110 },
-      // E水晶扫射：1秒内向一个方向0..45..0..-45..0共38发（每发500伤害+50冻结值，大小为普通子弹150%）
-      ability: { kind: 'sweep', cooldown: 10, startCd: 10, duration: 1, dmg: 500, freezeAdd: 50, bullet: 'cactus' },
-      // Q水晶风暴：冷却20秒，相当于2秒内发动2次E的扫射（每波1秒）
-      ult: { kind: 'sweepq', cooldown: 20, startCd: 20, duration: 1, dmg: 500, freezeAdd: 50, bullet: 'cactus' },
+      // E水晶扫射：1.5秒内向一个方向0..45..0..-45..0共38发（每发500伤害+35冻结值，大小为普通子弹150%）
+      ability: { kind: 'sweep', cooldown: 10, startCd: 10, duration: 1.5, dmg: 500, freezeAdd: 35, bullet: 'cactus' },
+      // Q水晶风暴：冷却20秒，2秒内发动2波与E同规格的扫射（每波1秒，子弹规格随ability：500伤害+35冻结值）
+      ult: { kind: 'sweepq', cooldown: 20, startCd: 20, duration: 1, dmg: 500, freezeAdd: 35, bullet: 'cactus' },
     },
     codex: {
       attack: '水晶尖刺：每 1.5 秒发射一发水晶尖刺子弹，直指鼠标方向（伤害 500，命中附加 50 点【冻结值】）。长按普攻键可自动连续发射。',
-      ability: '水晶扫射（E）：冷却 10 秒（开局即进入 10 秒冷却），向施放时瞄准的方向进行扇形扫射：角度沿 0°→45°→0°→-45°→0° 变化（顶点处停顿双发），1 秒内共发射 38 发水晶尖刺，每发伤害 500、大小为普通子弹的 150%，命中附加 50 点【冻结值】。扫射进行中不受冻结影响。',
-      ult: '水晶风暴（Q）：冷却 20 秒（开局即进入 20 秒冷却，非充能制），相当于 2 秒内发动 2 次 E 技能的扫射：第一波 1 秒打完后立即开始第二波（每波发动时重新捕捉鼠标方向），子弹规格与 E 相同。',
+      ability: '水晶扫射（E）：冷却 10 秒（开局即进入 10 秒冷却），向施放时瞄准的方向进行扇形扫射：角度沿 0°→45°→0°→-45°→0° 变化（顶点处停顿双发），1.5 秒内共发射 38 发水晶尖刺，每发伤害 500、大小为普通子弹的 150%，命中附加 35 点【冻结值】。扫射进行中不受冻结影响。',
+      ult: '水晶风暴（Q）：冷却 20 秒（开局即进入 20 秒冷却，非充能制），相当于 2 秒内发动 2 波与 E 同规格的扫射（子弹规格随 E：伤害 500、冻结值 35）：第一波 1 秒打完后立即开始第二波（每波发动时重新捕捉鼠标方向）。',
     },
     skins: [
       { id: 'classic', name: '经典', file: '/assets/ref/ultimatecactus.png' },
+    ],
+  },
+  {
+    id: 'ultimatehelmetgatling',
+    name: '究极黑橄榄机枪射手',
+    subtitle: 'ULTIMATE BLACK OLIVE',
+    weapon: {
+      type: 'burst', count: 6, dmg: 80, cooldown: 1.5, interval: 0.15, bullet: 'olive', knock: 50, // 每1.5秒向鼠标方向连射6发铁橄榄弹（每发80伤害，两发间隔0.15秒）；【击退子弹】击退点50
+      ai: { prefDist: 320, prefRange: 110 }, // AI理想距离：实时在320±110内平滑漂移
+      // E铁幕弹雨：8秒冷却，2秒内每0.1秒向基准方向±15°扇区齐射8发铁橄榄弹（共160发），期间受伤减少50%
+      ability: { kind: 'sweepburst', cooldown: 8, startCd: 8, duration: 2, interval: 0.1, count: 8, spread: 15, dmg: 80, bullet: 'olive', knock: 50, dmgRed: 0.5 },
+      // Q重型橄榄弹：16秒冷却，发射5倍大子弹（300伤害/【击退子弹】击退点200），可命中同一敌人5次（穿透），
+      // 消失时（寿命3秒/出界/命中耗尽）向360°内每10°散射4颗小橄榄弹（各80伤害/击退50）
+      ult: { kind: 'bigshot', cooldown: 16, startCd: 16, dmg: 300, bullet: 'oliveBig', size: 122.5, pierce: 5, knock: 200, life: 3, scRays: 36, scPer: 4, scDmg: 80, scBullet: 'olive', scKnock: 50 },
+    },
+    codex: {
+      attack: '橄榄连射：每 1.5 秒向鼠标方向连射 6 发铁橄榄子弹（每发 80 伤害，两发间隔 0.15 秒）。长按普攻键可自动连续连射。子弹类型为【击退子弹】：碰到敌人时把敌人向子弹移动方向推动 50 像素。',
+      ability: '铁幕弹雨（E）：冷却 8 秒（开局即进入 8 秒冷却），以施放瞬间的鼠标方向为基准，在 ±15° 扇区内每 0.1 秒齐射 8 发铁橄榄子弹（【击退子弹】，每发推敌 50 像素），持续 2 秒共 160 发，期间自身受伤减少 50%。扫射进行中不受冻结影响。',
+      ult: '重型橄榄弹（Q）：冷却 16 秒（开局即进入 16 秒冷却），向鼠标方向发射一发巨型橄榄弹——大小为普通子弹的 5 倍、伤害 300、【击退子弹】（每发推敌 200 像素）。可以攻击敌人 5 次（命中后不消失，穿透继续飞行）。消失时（寿命到期、出界或命中耗尽）向 360° 内每 10° 散射 4 颗小橄榄子弹（共 144 颗，每发 80 伤害、【击退子弹】推敌 50 像素）。',
+    },
+    skins: [
+      { id: 'classic', name: '经典', file: '/assets/ref/ultimatehelmetgatling.png' },
     ],
   },
 ];

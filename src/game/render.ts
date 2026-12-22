@@ -547,8 +547,8 @@ export class Renderer {
     const img = this.bulletImages[bt];
     if (img) {
       // 大毁灭子弹200%（普攻大毁灭弹）；E毁灭菇弹经 sz 覆盖为普通子弹300%；樱桃弹150%、强化E巨型樱桃200%普通子弹大小，普通弹24.5
-      // 星弹（bt7）按sz绘制36.75；流星（bt8）sz=750并自转
-      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : bt === 6 || bt === 7 ? 36.75 : bt === 9 ? 34 : 24.5);
+      // 铁橄榄弹（bt11）150%、巨型橄榄弹（bt12）走Q弹sz覆盖（122.5）；星弹（bt7）按sz绘制36.75；流星（bt8）sz=750并自转
+      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : bt === 6 || bt === 7 ? 36.75 : bt === 9 ? 34 : bt === 11 ? 36.75 : bt === 12 ? 122.5 : 24.5);
       ctx.save();
       ctx.translate(x, y);
       if (bt === 6) {

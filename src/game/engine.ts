@@ -894,10 +894,11 @@ function bootOnce() {
       loadImage('/assets/ref/sprucebullet.png'), loadImage('/assets/ref/starbullet.png'),
       loadImage('/assets/ref/starmeteor.png'), loadImage('/assets/ref/dummy.png'),
       loadImage('/assets/ref/cattail-bullet.png'), loadImage('/assets/ref/cactusb.png'),
+      loadImage('/assets/ref/olive-bullet.png'), loadImage('/assets/ref/olive-big.png'),
       loadImage('/assets/ref/cattail-fly.png'), loadImage('/assets/fx/doom_blast.png'),
       loadImage('/assets/ref/crosshair.png'), loadImage('/assets/ref/accurate_heart.png'),
-    ]).then(([doom, doomBig, cherry, pea, spruce, star, meteor, dummy, catBullet, cactusb, drone, doomBlast, lock, heart]) => {
-      Object.assign(assets, { doom, doomBig, cherry, pea, spruce, star, meteor, dummy, catBullet, cactusb, drone, doomBlast, lock, heart });
+    ]).then(([doom, doomBig, cherry, pea, spruce, star, meteor, dummy, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart]) => {
+      Object.assign(assets, { doom, doomBig, cherry, pea, spruce, star, meteor, dummy, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart });
       if (state.renderer) applyAssets(state.renderer);
       reapplyRoster();
     }).catch((e) => console.error('[boot] 资源加载失败', e)),
@@ -924,6 +925,8 @@ function applyAssets(r: Renderer) {
   if (assets.dummy) r.dummyImg = assets.dummy;
   if (assets.catBullet) r.setBulletImage(assets.catBullet, 9);
   if (assets.cactusb) r.setBulletImage(assets.cactusb, 10);
+  if (assets.olive) r.setBulletImage(assets.olive, 11);
+  if (assets.oliveBig) r.setBulletImage(assets.oliveBig, 12);
   if (assets.drone) r.droneImg = assets.drone;
   if (assets.doomBlast) r.setDoomBlastImage(assets.doomBlast);
   if (assets.lock) r.lockImg = assets.lock;
