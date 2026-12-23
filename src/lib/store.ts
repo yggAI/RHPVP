@@ -4,8 +4,9 @@
  */
 
 import { Redis } from '@upstash/redis';
+import { constants } from './constants';
 
-const CODE_TTL = 60 * 10; // seconds
+const CODE_TTL = constants.net.roomTtlSec; // seconds（创建/加入/信令均刷新）
 
 export interface Room {
   [key: string]: any;
@@ -98,7 +99,7 @@ export class MemoryStore implements Store {
     if (!room) return { error: '房间不存在' };
     room.seq = (room.seq || 0) + 1;
     room.signals!.push({ seq: room.seq, from, to, msg });
-    if (room.signals!.length > 200) room.signals!.shift();
+    if (room.signals!.length > constants.net.signalKeep) room.signals!.shift();
     return { ok: true, seq: room.seq };
   }
 
@@ -177,7 +178,7 @@ export class UpstashStore implements Store {
     const seq = await this.redis.incr(`${this.key(code)}:seq`);
     const p = this.redis.pipeline();
     p.rpush(this.sigKey(code), JSON.stringify({ seq, from, to, msg }));
-    p.ltrim(this.sigKey(code), -200, -1);            // 与内存版一致，只保留最近200条
+    p.ltrim(this.sigKey(code), -constants.net.signalKeep, -1);        // 与内存版一致，只保留最近N条
     p.expire(this.sigKey(code), CODE_TTL);
     p.expire(this.key(code), CODE_TTL);              // 信令期间刷新房间TTL，对局中不失效
     p.expire(`${this.key(code)}:seq`, CODE_TTL);

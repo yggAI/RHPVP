@@ -163,26 +163,31 @@ html, body {
 .g-dummy-stats b { color: var(--gold); font-size: 15px; }
 .g-cam-ctrl { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); display: none; gap: 8px; z-index: 6; }
 
-/* 触控 */
+/* 触控：左侧移动摇杆 + E/Q/闪避按钮（尺寸为旧版两倍）。
+ * 布局按 data-mode 切换：mobile=操作1（按钮在移动摇杆周围左侧），mobile2=操作2（按钮在右侧）。 */
 #touch-ui { position: absolute; inset: 0; display: none; pointer-events: none; z-index: 9; }
-#joy-move, #joy-atk {
+#joy-move {
   position: absolute; bottom: 54px; width: 150px; aspect-ratio: 1; border-radius: 50%;
   background: rgba(255, 255, 255, 0.08); border: 2px solid rgba(255, 255, 255, 0.28);
   pointer-events: auto; touch-action: none;
 }
 #joy-move { left: 64px; }
-#joy-atk { right: 64px; }
 .joy-knob { position: absolute; left: 50%; top: 50%; width: 44%; height: 44%; margin: -22% 0 0 -22%; border-radius: 50%; background: rgba(255, 255, 255, 0.35); border: 2px solid rgba(255, 255, 255, 0.5); }
 .pad-btn {
-  position: absolute; width: 72px; height: 72px; border-radius: 50%;
+  position: absolute; width: 144px; height: 144px; border-radius: 50%;
   background: rgba(255, 255, 255, 0.1); border: 2px solid rgba(255, 255, 255, 0.32);
-  color: #fff; font-size: 19px; font-weight: 700;
+  color: #fff; font-size: 38px; font-weight: 700;
   display: flex; align-items: center; justify-content: center;
   pointer-events: auto; touch-action: none;
 }
-#tb-e { right: 240px; bottom: 90px; }
-#tb-q { right: 64px; bottom: 224px; }
-#tb-dodge { right: 256px; bottom: 252px; width: 64px; height: 64px; font-size: 16px; border-color: rgba(255, 210, 122, .45); }
+/* 操作2（默认布局）：按钮在右侧 */
+#tb-e { right: 64px; bottom: 54px; }
+#tb-q { right: 250px; bottom: 150px; }
+#tb-dodge { width: 128px; height: 128px; font-size: 32px; border-color: rgba(255, 210, 122, .45); right: 80px; bottom: 250px; }
+/* 操作1：按钮移到左侧（围绕移动摇杆） */
+#touch-ui[data-mode='mobile'] #tb-e { right: auto; left: 240px; bottom: 54px; }
+#touch-ui[data-mode='mobile'] #tb-q { right: auto; left: 420px; bottom: 130px; }
+#touch-ui[data-mode='mobile'] #tb-dodge { right: auto; left: 90px; bottom: 250px; }
 .pad-btn.on { background: rgba(255, 210, 122, 0.35); border-color: var(--gold); }
 
 /* Toast */

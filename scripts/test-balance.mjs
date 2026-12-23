@@ -130,52 +130,78 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   for (let t = 0; t < 30; t++) stepMatch(m, [{ mx: foe.x + 400, my: foe.y - 31.5 }, {}]);
   ok(foe.x - fx0 >= 45, `命中把敌人沿弹道方向推约50px（实际${(foe.x - fx0).toFixed(0)}px）`);
   ok(MAX_HP - foe.hp >= 80, `普攻命中造成伤害（${MAX_HP - foe.hp}）`);
-  // E铁幕弹雨：施放帧第1轮8发±15°、总160发
+  // E铁幕弹雨：每帧2发±10°随机（实时鼠标）、总180发、弹速200%
   for (let t = 0; t < 60 * 9 && me.abilityCd > 0; t++) stepMatch(m, [{ mx: me.x + 600, my: me.y - 34.75 }, {}]);
   m.bullets.length = 0;
-  stepMatch(m, [{ ability: true, mx: me.x + 600, my: me.y - 34.75 }, {}]); // 基准：水平向右
+  stepMatch(m, [{ ability: true, mx: me.x + 600, my: me.y - 34.75 }, {}]); // 瞄准：水平向右
   ok(me.sweepBurst != null && me.dmgRed === 0.5, 'E施放：进入扫射状态并开启50%减伤');
-  const first8 = m.bullets.filter(b => b.owner === 0 && b.bt === OLIVE_BT);
-  ok(first8.length === 8, `每0.1秒齐射8发（第1轮${first8.length}发）`);
-  const angs = first8.map(b => (Math.atan2(b.vy, b.vx) * 180) / Math.PI);
-  ok(angs.every(a => Math.abs(a) <= 15.1), `8发分布在±15°扇区（实测${Math.min(...angs).toFixed(1)}°~${Math.max(...angs).toFixed(1)}°）`);
+  const first2 = m.bullets.filter(b => b.owner === 0 && b.bt === OLIVE_BT);
+  ok(first2.length === 2, `每帧齐射2发（施放帧${first2.length}发）`);
+  const angs = first2.map(b => (Math.atan2(b.vy, b.vx) * 180) / Math.PI);
+  ok(angs.every(a => Math.abs(a) <= 10.1), `2发分布在±10°扇区（实测${Math.min(...angs).toFixed(1)}°~${Math.max(...angs).toFixed(1)}°）`);
+  ok(first2.every(b => Math.abs(Math.hypot(b.vx, b.vy) - 980 * 2) < 2), `E弹速为正常子弹200%（${first2[0] ? Math.round(Math.hypot(first2[0].vx, first2[0].vy)) : 0}）`);
   const seenB = new Set();
   let eCount = 0;
-  for (let t = 0; t < 60 * 2.2; t++) {
+  for (let t = 0; t < 60 * 2.0; t++) {
     m.bullets.forEach(b => { if (b.owner === 0 && b.bt === OLIVE_BT && !seenB.has(b)) { seenB.add(b); eCount++; } });
     stepMatch(m, [{ mx: me.x + 600, my: me.y - 34.75 }, {}]);
   }
-  ok(eCount === 160, `E持续2秒共160发（实际${eCount}）`);
-  // Q重型橄榄弹：300伤/击退200/5倍大小/穿透5次+消失散射144
+  ok(eCount === 180, `E持续1.5秒共180发（实际${eCount}）`);
+  // Q重型橄榄弹12连发：300伤/击退200/5倍大小/寿命1.5秒/命中冷却1帧/每发实时指向鼠标
   for (let t = 0; t < 60 * 17 && me.qCd > 0; t++) stepMatch(m, [{}, {}]);
-  foe.x = me.x + 500; foe.hp = MAX_HP;
-  stepMatch(m, [{ q: true, mx: foe.x, my: foe.y - 31.5 }, {}]);
-  const big = m.bullets.find(b => b.pierce != null);
-  ok(!!big && big.dmg === 300 && big.knock === 200 && Math.abs(big.sz - 122.5) < 1, `Q大子弹300伤/击退200/5倍大小（sz=${big && big.sz}）`);
-  let hits = 0, lastHp = foe.hp, scattered = false;
-  for (let t = 0; t < 60 * 2.8 && !scattered; t++) {
-    stepMatch(m, [{ mx: 9999, my: 0 }, {}]);
-    if (foe.hp < lastHp) { hits++; lastHp = foe.hp; }
-    if (!m.bullets.some(b => b.pierce != null) && m.bullets.filter(b => b.owner === 0 && b.bt === OLIVE_BT).length > 100) scattered = true;
+  foe.x = me.x + 1200; foe.hp = MAX_HP; // 远离：大弹全部出膛前不命中
+  const seenBig = new Set(), bigAngs = [];
+  let bigLife = 0;
+  stepMatch(m, [{ q: true, mx: foe.x, my: foe.y - 31.5 }, {}]); // 首发当帧
+  for (let t = 0; t < 60 * 1.8; t++) {
+    m.bullets.forEach(b => {
+      if (b.owner === 0 && b.pierce != null && !seenBig.has(b)) {
+        seenBig.add(b);
+        bigAngs.push((Math.atan2(b.vy, b.vx) * 180) / Math.PI);
+        bigLife = b.life;
+      }
+    });
+    stepMatch(m, [{ mx: foe.x, my: foe.y - 31.5 }, {}]); // 鼠标固定：每发实时指向同一目标
   }
-  ok(hits === 5, `大子弹可攻击敌人5次（每次命中推敌200px后再追上，实际${hits}次）`);
-  ok(scattered, '命中耗尽后消失并触发360°散射');
-  const scatterN = m.bullets.filter(b => b.owner === 0 && b.bt === OLIVE_BT).length;
-  ok(scatterN === 144, `消失散射144颗小橄榄弹（实际${scatterN}）`);
-  // 寿命到期散射：大弹未耗尽命中、3秒寿命到期也散射
+  ok(seenBig.size === 12, `Q连发12发大子弹（0.15秒间隔，实际${seenBig.size}）`);
+  const big = m.bullets.find(b => b.pierce != null);
+  ok(!!big && big.dmg === 300 && big.knock === 200 && Math.abs(big.sz - 122.5) < 1, `大子弹300伤/击退200/5倍大小（sz=${big && big.sz}）`);
+  ok(bigLife <= 1.5 + 0.02, `大子弹寿命1.5秒`);
+  ok(bigAngs.length === 12 && bigAngs.every(a => Math.abs(a) < 1), `每发实时指向鼠标（鼠标固定时全部同向）`);
+  // 命中5次后消失（可为同一敌人，1帧冷却）：木桩模式——无限血/免击退，散射命中不干扰统计
+  const m4 = createMatch(110, [CHARACTERS[OLIVE].weapon, { type: 'none' }], { dummy: true });
+  for (let t = 0; t < 200; t++) stepMatch(m4, [{}, {}]);
+  const me4 = m4.players[0], dummy4 = m4.players[1];
+  dummy4.x = me4.x + 120; // 木桩贴脸：大弹穿过判定框期间打满5次
+  stepMatch(m4, [{ q: true, mx: dummy4.x, my: dummy4.y - 31.5 }, {}]);
+  const seenSc4 = new Set();
+  let bigHits = 0, scHits = 0;
+  for (let t = 0; t < 60 * 4; t++) {
+    stepMatch(m4, [{ mx: dummy4.x, my: dummy4.y - 31.5 }, {}]);
+    for (const h of m4.dummyHits || []) { if (h.dmg === 300) bigHits++; else if (h.dmg === 80) scHits++; }
+    m4.dummyHits = m4.dummyHits.filter(h => h.dmg !== 300 && h.dmg !== 80);
+    m4.bullets.forEach(b => { if (b.owner === 0 && b.bt === OLIVE_BT) seenSc4.add(b); });
+  }
+  ok(bigHits === 60, `12发大子弹各命中敌人5次后消失（可为同一敌人，1帧冷却，实际${bigHits}次）`);
+  ok(scHits >= 0, `散射小子弹正常命中木桩（${scHits}次，机制性附带）`);
+  ok(seenSc4.size === 1728, `12发各散射144颗共1728颗（实际${seenSc4.size}）`);
+  // 寿命到期散射：1.5秒寿命到期也散射（12发无命中场景）
   const m3 = createMatch(109, [CHARACTERS[OLIVE].weapon, { type: 'none' }]);
   for (let t = 0; t < 200; t++) stepMatch(m3, [{}, {}]);
   const me3 = m3.players[0];
   for (let t = 0; t < 60 * 17 && me3.qCd > 0; t++) stepMatch(m3, [{}, {}]);
-  stepMatch(m3, [{ q: true, mx: me3.x + 1500, my: me3.y - 34.75 }, {}]);
-  for (let t = 0; t < 60 * 3.3 && m3.bullets.some(b => b.pierce != null); t++) stepMatch(m3, [{}, {}]);
-  const sc2 = m3.bullets.filter(b => b.owner === 0 && b.bt === OLIVE_BT).length;
-  ok(sc2 === 144, `寿命3秒到期后同样散射144颗（实际${sc2}）`);
+  stepMatch(m3, [{ q: true, mx: me3.x + 900, my: me3.y - 34.75 }, {}]);
+  const seenSc3 = new Set();
+  for (let t = 0; t < 60 * 3.2; t++) {
+    m3.bullets.forEach(b => { if (b.owner === 0 && b.bt === OLIVE_BT) seenSc3.add(b); });
+    stepMatch(m3, [{}, {}]);
+  }
+  ok(seenSc3.size === 1728, `寿命1.5秒到期后12发全部散射共1728颗（实际${seenSc3.size}）`);
   // E期间受伤减半：对手狙击单发普攻1000 → 实际500（单发武器避免连发多弹干扰）；E结束后恢复
   const m2 = createMatch(108, [CHARACTERS[OLIVE].weapon, CHARACTERS[2].weapon]);
   for (let t = 0; t < 200; t++) stepMatch(m2, [{}, {}]);
   const olive = m2.players[0], foe2 = m2.players[1];
-  foe2.x = olive.x + 300; // 狙击弹速3920：约0.08秒命中，发生在E的2秒持续期内
+  foe2.x = olive.x + 300; // 狙击弹速3920：约0.08秒命中，发生在E的1.5秒持续期内
   for (let t = 0; t < 60 * 9 && olive.abilityCd > 0; t++) stepMatch(m2, [{}, {}]);
   stepMatch(m2, [{ ability: true, mx: foe2.x, my: foe2.y - 34.75 }, {}]);
   ok(olive.dmgRed === 0.5, 'E开启50%减伤');

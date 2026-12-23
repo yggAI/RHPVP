@@ -1,0 +1,205 @@
+/** 全局常量中心：游戏数值、角色配置、联机参数、渲染与 UI。
+ * 约定：除算法目的（几何推导、动画曲线、统计口径）外，业务代码不出现魔数——
+ * 所有可配置数值一律在本文件维护，经 `constants` 单一对象引用。 */
+
+export const constants = {
+  /* ---------------- 仿真：物理与玩法 ---------------- */
+  game: {
+    tickRate: 60,               // 仿真帧率（DT = 1/tickRate）
+    arena: { w: 3200, h: 1800, ground: 1720 }, // 地图尺寸（视野由相机负责）
+    maxHp: 24000,               // 初始血量
+    roundsToWin: 2,             // 先胜2回合赢下对局
+    countdownSec: 3.2,          // 每回合倒计时（含缓冲）
+    roundEndSec: 2.6,           // 回合结束展示时长
+    gravity: 1800,              // 重力加速度
+    moveSpeed: 262.5,           // 走路速度
+    accel: 2250,                // 起步加速度
+    friction: 2400,             // 静止摩擦
+    jumpV: -1000,               // 起跳初速
+    coyoteTime: 0.1,            // 土狼时间
+    jumpBuffer: 0.12,           // 跳跃预输入缓冲
+    maxFall: 1500,              // 下落速度上限
+    stamina: { max: 100, regen: 10, dashCost: 25 }, // 体力：上限/恢复10点每秒/闪避消耗
+    dash: { distScale: 0.5 },   // 闪避距离 = (|vx| + 移速) × 系数
+    hitbox: { halfWidth: 24, height: 63 }, // 角色判定框（半宽/高）
+    ringRadius: 34.75,          // 植物光环半径（与 sprite TARGET_MAX/2 + RING_PAD 一致）
+    bulletSpeed: 980,           // 标准弹速
+    bulletLife: 1.25,           // 标准弹道寿命（秒）
+    bulletTypes: ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor', 'cattail', 'cactus', 'olive', 'oliveBig'],
+    defaultWeapon: { dmg: 8, cooldown: 0.16 }, // 无武器/占位（orb 弹）
+    spawn: { x: 250 },          // 出生点距左右边界
+    knockback: { impulse: 60, lift: -140 }, // 受击冲量（水平/上抬）——非【击退子弹】的通用反馈
+    hurt: { hit: 0.11, tick: 0.06 }, // 受击僵直：命中类/持续tick类
+    burst: { count: 4, interval: 0.15 }, // 连发型武器默认发数/间隔
+    pierce: { hitCdFrames: 1 },          // 穿透弹命中冷却帧数（防同帧连续重复结算）
+    freeze: { duration: 1.5, critBase: 500, critStep: 100, slowMul: 0.75 }, // 【冻结】时长/临界/每次+100/减速75%
+    trackRadius: 150,           // 【追踪子弹】索敌半径
+    spruce: { contactRadius: 18, freezeAdd: 5, energyAdd: 5 }, // 究极云杉接触判定/冻结值/能量
+    star: {
+      contactRadius: 12,
+      fanAngles: [0, 72, -72, 144, -144], // 五向星扇（右/上下72°/144°）
+      phaseSec: 0.3, aimMul: 2, slowMul: 0.5, // 0.5倍速飞0.3秒→转向鼠标并加速至2倍
+      inFieldCd: 0.5, dmgMul: 3,            // 磁场内普攻冷却/伤害倍率
+      scatterGap: 24,                        // 流星散射沿射线错开间距
+      scatterSize: 36.75,                    // 流星散射弹绘制尺寸（150%普通子弹）
+    },
+    magnet: { defaultRadius: 600, tickSec: 0.1, defaultTickDmg: 20 }, // 杨桃磁场默认值
+    meteor: { fallSpeed: 1100, dropHeight: 900 }, // 流星坠速/起始高度
+    doom: { blastRadius: 400, blastDmg: 1800 },   // [毁灭菇爆炸]
+    sweep: { maxAngle: 45, step: 5 },             // 水晶扫射角度序列 0..45..0..-45..0（顶点双发，共38发）
+    lock: { animSec: 0.4, growSec: 0.18, shrinkSec: 0.22, dmg: 1000, delaySec: 1 }, // 狙击锁定结算与动画
+    platforms: [ // 地图平台（首条为地面，solid 表示可从下方顶头）
+      { x: 0, y: 1720, w: 3200, h: 120, solid: true },
+      { x: 190, y: 1540, w: 280, h: 26, solid: false },
+      { x: 610, y: 1540, w: 280, h: 26, solid: false },
+      { x: 1090, y: 1540, w: 280, h: 26, solid: false },
+      { x: 1830, y: 1540, w: 280, h: 26, solid: false },
+      { x: 2310, y: 1540, w: 280, h: 26, solid: false },
+      { x: 2730, y: 1540, w: 280, h: 26, solid: false },
+      { x: 660, y: 1420, w: 280, h: 26, solid: false },
+      { x: 1150, y: 1420, w: 280, h: 26, solid: false },
+      { x: 1770, y: 1420, w: 280, h: 26, solid: false },
+      { x: 2260, y: 1420, w: 280, h: 26, solid: false },
+      { x: 440, y: 1250, w: 200, h: 24, solid: false },
+      { x: 970, y: 1250, w: 200, h: 24, solid: false },
+      { x: 1500, y: 1250, w: 200, h: 24, solid: false },
+      { x: 2030, y: 1250, w: 200, h: 24, solid: false },
+      { x: 2560, y: 1250, w: 200, h: 24, solid: false },
+      { x: 760, y: 1080, w: 200, h: 24, solid: false },
+      { x: 1150, y: 1080, w: 200, h: 24, solid: false },
+      { x: 1850, y: 1080, w: 200, h: 24, solid: false },
+      { x: 2240, y: 1080, w: 200, h: 24, solid: false },
+      { x: 1450, y: 910, w: 300, h: 24, solid: false },
+    ],
+  },
+
+  /* ---------------- CPU 行为 ---------------- */
+  ai: {
+    baseVision: 950,                       // 基础视野半径（狙击经 visionMul 放大）
+    defaultPrefDist: 340,                  // 无 ai 配置时的理想距离
+    defaultPrefRange: 110,
+    prefDelta: 5,                          // 理想距离死区
+    holdSec: { min: 1, max: 3 },           // 同向移动持续时长
+    flipSec: { min: 0.3, max: 0.7 },       // 反向移动时长
+    stuckDelta: 2,                         // 卡墙判定位移
+    stuckSec: 1,
+    edgeMargin: 90,                        // 贴墙判定
+    edgeEscapeSec: 0.55,                   // 贴墙逃生承诺时长
+    jumpFoeDy: -90,                        // 敌人在头顶上方该高度时概率起跳
+    jumpChanceGround: 0.06, jumpChance: 0.035, // 行为随机跳跃概率
+    dodgeView: 800,                        // 躲弹感知半径
+    threatRadius: 60,                      // 来弹掠过判定距离
+    threatWindowSec: 1.2,                  // 来弹预测窗口
+    dodgeActSec: 0.35, dodgeCd: 0.6,       // 躲避执行/冷却
+    chaseDelta: 100,                       // 追赶/远离的瞬移阈值
+    selfblastRange: 380,                   // 自爆型Q的触发距离
+    dashCd: { normal: 3, hard: 2, inferno: 1.5, jitter: 0.2 }, // CPU闪避冷却 ±20%
+    // CPU 行动前反应延迟表（秒）：普攻/E/Q/闪避
+    delays: {
+      normal: { shoot: [0.1, 0.4], ability: [0.2, 0.7], ult: [0.2, 0.7], dash: [0.1, 0.4] },
+      hard: { shoot: [0.1, 0.2], ability: [0.1, 0.4], ult: [0.2, 0.5], dash: [0.1, 0.3] },
+      inferno: { shoot: [0, 0], ability: [0, 0], ult: [0, 0], dash: [0, 0] },
+    },
+  },
+
+  /* ---------------- 角色数值配置 ---------------- */
+  characters: {
+    doomgatling: {
+      type: 'burst', count: 4, dmg: 300, cooldown: 1.5, interval: 0.15, bullet: 'doom',
+      bigEvery: 4, bigDmg: 1800, bigBullet: 'doomBig', bigR: 24.5, bigCd: 4.5,
+      ai: { prefDist: 340, prefRange: 110 },
+      ability: { kind: 'blastshell', dmg: 1800, cooldown: 5, startCd: 5, bullet: 'doomBig', r: 36.8, sz: 73.5 },
+      ult: { kind: 'selfblast', cooldown: 16, startCd: 16, blastR: 400, blastDmg: 1800, stateDur: 8, eCd: 2.5 },
+    },
+    ultimategatling: {
+      type: 'burst', count: 4, dmg: 300, cooldown: 1.5, interval: 0.15, bullet: 'cherry',
+      ai: { prefDist: 230, prefRange: 90 },
+      ability: { dmg: 900, columns: 4, perColumn: 3, interval: 0.15, cooldown: 7, startCd: 7, bullet: 'cherry' },
+      ult: { kind: 'nova', cooldown: 15, startCd: 15, novaCount: 10, novaDmg: 900, bullet: 'cherry', eDmg: 1200, eBullet: 'cherryBig', angles: [10, 20, 30, 40, 50, 60] },
+    },
+    sniperpea: {
+      type: 'auto', dmg: 1000, cooldown: 3, speed: 3920, bullet: 'snipe', life: 2.2,
+      ai: { prefDist: 460, prefRange: 120, visionMul: 1.3 },
+      ability: { kind: 'lock', dmg: 1000, delay: 1, cooldown: 10, startCd: 10 },
+      ult: { dmgPerCharge: 2500, offset: -1000, minCharges: 3, delay: 1 },
+    },
+    ultimatespruce: {
+      type: 'auto', dmg: 30, cooldown: 1.5, bullet: 'spruce', life: 5,
+      tick: 0.1, track: true,
+      ai: { prefDist: 320, prefRange: 110 },
+      ability: { kind: 'heal', cooldown: 5, startCd: 5, energyEvery: 5, energyGain: 100, qCutDivisor: 200 },
+      ult: { kind: 'spruceQ', cooldown: 20, startCd: 20, life: 15, tickDmg: 40, tick: 0.1, bullet: 'spruce' },
+    },
+    ultimatestar: {
+      type: 'starburst', dmg: 80, cooldown: 1, fieldCooldown: 0.5, bullet: 'star',
+      phaseT: 0.3, aimSpdMul: 2,
+      track: true,
+      ai: { prefDist: 360, prefRange: 110 },
+      ability: { kind: 'magnetfield', radius: 600, duration: 5, tick: 0.1, tickDmg: 20, cooldown: 10, startCd: 10 },
+      ult: { kind: 'starmeteor', cooldown: 20, startCd: 20, size: 750, blastR: 375, blastDmg: 1800, rays: 36, perRay: 4, scatterDmg: 75, bullet: 'star' },
+    },
+    magiccattail: {
+      type: 'burst', count: 2, dmg: 160, cooldown: 1.5, interval: 0.15, bullet: 'cattail', track: true,
+      ai: { prefDist: 300, prefRange: 100 },
+      ability: { kind: 'drone', cooldown: 10, startCd: 10 },
+      ult: { kind: 'dronstate', cooldown: 15, startCd: 15, stateDur: 8, hitsPer: 3 },
+    },
+    ultimatecactus: {
+      type: 'auto', dmg: 500, cooldown: 1.5, bullet: 'cactus', freezeAdd: 50,
+      ai: { prefDist: 340, prefRange: 110 },
+      ability: { kind: 'sweep', cooldown: 10, startCd: 10, duration: 1.5, dmg: 500, freezeAdd: 35, bullet: 'cactus' },
+      ult: { kind: 'sweepq', cooldown: 20, startCd: 20, duration: 1, dmg: 500, freezeAdd: 35, bullet: 'cactus' },
+    },
+    ultimatehelmetgatling: {
+      type: 'burst', count: 6, dmg: 80, cooldown: 1.5, interval: 0.15, bullet: 'olive', knock: 50,
+      ai: { prefDist: 320, prefRange: 110 },
+      // E铁幕弹雨：8秒冷却，1.5秒内每帧以当前鼠标方向±10°随机射2发铁橄榄弹（共180发，弹速200%），期间受伤减少50%
+      ability: { kind: 'sweepburst', cooldown: 8, startCd: 8, duration: 1.5, perFrame: 2, spread: 10, dmg: 80, bullet: 'olive', knock: 50, dmgRed: 0.5, speedMul: 2 },
+      // Q重型橄榄弹：16秒冷却，12连发大子弹（间隔0.15秒，每发实时指向鼠标）；
+      // 每发命中冷却1帧、命中敌人5次后消失（可为同一敌人），消失时散射小子弹（无范围伤害特效）
+      ult: { kind: 'bigshot', cooldown: 16, startCd: 16, shots: 12, interval: 0.15, dmg: 300, bullet: 'oliveBig', size: 122.5, pierce: 5, knock: 200, life: 1.5, scRays: 36, scPer: 4, scDmg: 80, scBullet: 'olive', scKnock: 50 },
+    },
+  },
+
+  /* ---------------- 联机 ---------------- */
+  net: {
+    roomTtlSec: 600,       // 房间存活时间（创建/加入/信令均刷新）
+    signalKeep: 200,       // 信令列表上限（只保留最近N条）
+    nameMaxLen: 16,        // 玩家名截断
+    codeLength: 4,         // 房间码长度
+    roomCodeAlphabet: 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', // 去掉易混淆的 0/O/1/I
+    pollIntervalMs: 350,   // 信令轮询间隔
+    guestPollMs: 900,      // 房主等待 guest 的房间状态轮询
+    relayArmMs: 8000,      // 直连未建立时启用 HTTP 中继兜底的延迟
+    relayFlushMs: 200,     // 中继合并发送节拍
+    inputResend: 5,        // 输入未变化时的兜底重发拍数
+    relayErrAlert: 12,     // 中继连续失败N次提示
+    pingIntervalMs: 2000,  // RTT 探测间隔
+    icePoolSize: 4,
+    rtcServers: [ // STUN/TURN：直连优先，跨网络（对称NAT/蜂窝）走公共TURN兜底
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
+    ],
+  },
+
+  /* ---------------- 渲染 / 相机 / 引擎 UI ---------------- */
+  ui: {
+    viewW: 1600, viewH: 900,   // 玩家取景窗口（世界单位），狙击经 visionMul 放大
+    visionZoomLerp: 6,         // 视野倍率平滑过渡速率
+    camFollowX: 10, camFollowY: 5, // 相机水平/垂直跟随系数
+    pressArbiterMs: 40,        // AD 同按仲裁窗口
+    bgFrameMs: 16,             // 后台标签页兜底帧间隔
+    enemyIndicator: { margin: 50, edge: 46 }, // 屏幕外敌人指示箭头
+    bulletDraw: {  // 子弹默认绘制尺寸（世界单位；普通弹24.5 的百分比见各角色注释）
+      small: 24.5, doomBig: 49, cherry: 36.75, cherryBig: 49, spruce: 36.75, star: 36.75,
+      cattail: 34, olive: 36.75, oliveBig: 122.5,
+    },
+    drone: { hoverOffset: 52, landSpeed: 360, followLerp: 8, fallLerp: 6, spawnOffsetY: 200, summonFxY: 160, lifetime: 5, fireInterval: 0.15, speedMul: 1.5, columnGap: 26, bulletDmg: 160, bulletRadius: 12 },
+    playerHudRing: 34.75, // HUD/特效常用锚点（角色中心距脚底）
+  },
+} as const;
+
+export type Constants = typeof constants;

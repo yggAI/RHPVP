@@ -1,6 +1,10 @@
 // 回归：CPU冻结期间不备射，解冻后普攻/E/Q全部恢复
 import { createMatch, stepMatch, DT } from '../src/game/sim.ts';
 import { aiInput } from '../src/game/sim.ts';
+
+// 固定 Math.random：AI 行为随机确定性化（createMatch 的 seed 只覆盖仿真内随机，AI 的随机走全局 Math.random）
+let _rs = 20241221;
+Math.random = () => { _rs = (_rs * 1664525 + 1013904223) >>> 0; return _rs / 4294967296; };
 import { CHARACTERS } from '../src/game/chars.ts';
 
 let fail = 0;

@@ -8,7 +8,10 @@ import { CHARACTERS, loadAllCharacters, characterAt, loadImage } from './chars';
 import { Renderer } from './render';
 import { Net } from './net';
 import { createMatch, stepMatch, snapshot, aiInput, DT, MAX_HP, Match } from './sim';
-import { readControlsMode, readSelection, writeControlsMode, writeSelection } from '@/lib/prefs';
+import { constants } from '../lib/constants.ts';
+import { ControlsMode, readControlsMode, readSelection, writeControlsMode, writeSelection } from '@/lib/prefs';
+const U = constants.ui;
+const G = constants.game;
 import { updateStageScale } from '@/lib/stage';
 
 declare global {
@@ -32,8 +35,8 @@ export interface CricketCfg { c1: number; d1: string; c2: number; d2: string }
 export interface GameApi {
   selection: { char: number; skin: number };
   setSelection(char: number, skin: number): void;
-  controlsMode(): 'pc' | 'mobile';
-  setControls(mode: 'pc' | 'mobile'): void;
+  controlsMode(): ControlsMode;
+  setControls(mode: ControlsMode): void;
   startPractice(cpuChar: number, cpuDiff: string): void;
   startDummy(): void;
   startCricket(cfg: CricketCfg): void;
@@ -52,7 +55,7 @@ export interface GameApi {
 const $ = (id: string) => document.getElementById(id);
 
 /* ---------------- 操作模式：PC / 移动端 ---------------- */
-const controls = { mode: 'pc' as 'pc' | 'mobile' }; // initGame 时从本地偏好恢复（避免 SSR 访问 localStorage）
+const controls = { mode: 'pc' as ControlsMode }; // initGame 时从本地偏好恢复（避免 SSR 访问 localStorage）
 
 const input = {
   keys: new Set<string>(),
@@ -79,10 +82,10 @@ const input = {
         const otherRight = this.keys.has('KeyD') || this.keys.has('ArrowRight');
         if (L) {
           this.leftPressT = now;
-          if (otherRight) this.moveWinner = (now - this.rightPressT <= 40) ? (Math.random() < 0.5 ? 'left' : 'right') : 'left';
+          if (otherRight) this.moveWinner = (now - this.rightPressT <= U.pressArbiterMs) ? (Math.random() < 0.5 ? 'left' : 'right') : 'left';
         } else if (R) {
           this.rightPressT = now;
-          if (otherLeft) this.moveWinner = (now - this.leftPressT <= 40) ? (Math.random() < 0.5 ? 'left' : 'right') : 'right';
+          if (otherLeft) this.moveWinner = (now - this.leftPressT <= U.pressArbiterMs) ? (Math.random() < 0.5 ? 'left' : 'right') : 'right';
         }
       }
     });
@@ -98,6 +101,26 @@ const input = {
     });
     window.addEventListener('blur', () => { this.keys.clear(); this.moveWinner = null; });
     window.addEventListener('mousemove', (e) => { this.mouse = { x: e.clientX, y: e.clientY }; });
+    // 移动端点击屏幕瞄准射击：按下确定方向，按住连射并拖动微调，松手停止。
+    // touch-ui 内部的摇杆/按钮手指不触发普攻；同一时刻只跟踪第一根屏幕手指（tapPid）。
+    const isUiTarget = (e: Event) => !!(e.target as HTMLElement)?.closest?.('#touch-ui, button');
+    let tapPid: number | null = null;
+    window.addEventListener('pointerdown', (e) => {
+      if (controls.mode === 'pc' || tapPid !== null || isUiTarget(e)) return;
+      tapPid = e.pointerId;
+      state.touch.tap = { x: e.clientX, y: e.clientY };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== tapPid || controls.mode === 'pc') return;
+      state.touch.tap = { x: e.clientX, y: e.clientY };
+    });
+    const endTap = (e: PointerEvent) => {
+      if (e.pointerId !== tapPid) return;
+      tapPid = null;
+      state.touch.tap = null;
+    };
+    window.addEventListener('pointerup', endTap);
+    window.addEventListener('pointercancel', endTap);
     // 左键=射击；右键=闪避（contextmenu 已全局拦截）
     window.addEventListener('mousedown', (e) => {
       if (e.button === 0) {
@@ -124,7 +147,6 @@ const input = {
       q: k.has('KeyQ'),
       dodge: this.dodgeEdge,
       down: k.has('KeyS') || k.has('ArrowDown'),
-      mobile: controls.mode === 'mobile',
     };
     const t = state.touch;
     if (t) {
@@ -132,17 +154,17 @@ const input = {
       out.right = out.right || t.right;
       out.jump = out.jump || t.jump;
       out.down = out.down || t.down;
-      out.shoot = out.shoot || t.shoot;
+      out.shoot = out.shoot || t.shoot || !!t.tap; // 移动端：按住屏幕=连射（点击确定方向）
       out.ability = out.ability || t.ability;
       out.q = out.q || t.q;
       out.dodge = out.dodge || t.dodge;
     }
     const r = state.renderer;
-    if (controls.mode === 'mobile') {
-      const me = state.match && state.match.players ? state.match.players[state.localIndex] : null;
-      if (me) {
-        out.mx = me.x + t.ax * 640;
-        out.my = me.y - 34.75 + t.ay * 640;
+    if (controls.mode !== 'pc') {
+      // 移动端操作1/2：点击屏幕确定普攻方向（tap 屏幕坐标 → 世界坐标，与 PC 鼠标同换算）
+      if (r && t.tap) {
+        out.mx = (t.tap.x * r.dpr - r.offX) / r.scale + r.camX;
+        out.my = (t.tap.y * r.dpr - r.offY) / r.scale + r.camY;
       }
     } else if (r && this.mouse) {
       out.mx = (this.mouse.x * r.dpr - r.offX) / r.scale + r.camX;
@@ -157,7 +179,7 @@ const input = {
 const selection = { char: 0, skin: 0 }; // initGame 时从本地偏好恢复
 
 const state: any = {
-  touch: { left: false, right: false, jump: false, shoot: false, ability: false, q: false, dodge: false, down: false, ax: 1, ay: 0 },
+  touch: { left: false, right: false, jump: false, shoot: false, ability: false, q: false, dodge: false, down: false, tap: null as { x: number; y: number } | null },
   mode: null as string | null,
   match: null as Match | null,
   sprites: [] as Array<CharacterSprite | null>,
@@ -274,10 +296,9 @@ function startLoop() {
         state.renderer!.cricket = state.mode === 'cricket'; // 斗蛐蛐观战：镜头可跟随CPU1/CPU2或自由移动
         state.renderer!.visionMul = visionMulNow(); // 相机视野倍率随本机角色（狙击豌豆1.3）
         const tu = $('touch-ui');
-        const showTouch = controls.mode === 'mobile' && !!state.match;
+        const showTouch = controls.mode !== 'pc' && !!state.match; // 移动端操作1/2都显示触控UI
         const cricketFollow = state.mode === 'cricket' && state.renderer!.cricketCam !== 'free';
         if (tu) tu.style.display = showTouch && !cricketFollow ? 'block' : 'none';
-        state.renderer!.mobileAim = (showTouch && state.mode !== 'cricket') ? { dx: state.touch.ax, dy: state.touch.ay } : null;
         state.renderer!.draw(view, state.sprites, state.localIndex, dt);
       }
     } catch (err) { console.error('frame error:', err); }
@@ -291,7 +312,7 @@ function ensureBgLoop() {
   if (bgWorker) return;
   try {
     bgWorker = new Worker(URL.createObjectURL(new Blob(
-      ['setInterval(()=>postMessage(1),16);'],
+      ['setInterval(()=>postMessage(1),' + U.bgFrameMs + ');'],
       { type: 'text/javascript' },
     )));
     let bgLast = 0;
@@ -565,14 +586,9 @@ function setupTouch() {
     T.jump = dy < -0.5;
     T.down = dy > 0.5;
   });
-  bindStick('joy-atk', 'knob-atk', (dx, dy, len) => {
-    T.shoot = len > 0.28;
-    if (len > 0.28) {
-      const n = Math.hypot(dx, dy) || 1;
-      T.ax = dx / n;
-      T.ay = dy / n;
-    }
-  });
+  // 操作模式决定技能按钮布局（mobile=操作1左侧 / mobile2=操作2右侧）；普攻方向由点击屏幕确定
+  const tu = document.getElementById('touch-ui');
+  if (tu) tu.dataset.mode = controls.mode;
   const bindBtn = (id: string, key: string) => {
     const el = document.getElementById(id);
     if (!el || el.dataset.bound) return;
@@ -962,7 +978,7 @@ export function initGame(canvas: HTMLCanvasElement, shellCb: GameShell): GameApi
       shell.onSelectionChanged?.();
     },
     controlsMode: () => controls.mode,
-    setControls(mode: 'pc' | 'mobile') {
+    setControls(mode: ControlsMode) {
       controls.mode = mode;
       writeControlsMode(mode);
     },

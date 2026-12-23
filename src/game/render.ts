@@ -1,10 +1,13 @@
 /** Canvas renderer: arena, sprites, bullets, particles. */
 import { ARENA, PLATFORMS } from './sim.ts';
+import { constants } from '../lib/constants.ts';
+const U = constants.ui;
+const G = constants.game;
 import { CharacterSprite } from './sprite.ts';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
-const VIEW_W = 1600;
-const VIEW_H = 900;
+const VIEW_W = U.viewW;
+const VIEW_H = U.viewH;
 
 export interface ViewPlayer {
   x: number; y: number; vx: number; vy: number; hp: number; f: number;
@@ -29,7 +32,6 @@ export class Renderer {
   particles: any[] = [];
   bulletImages: Record<number, HTMLImageElement> = {};
   cricketCam: number | string = 0;
-  mobileAim: { dx: number; dy: number } | null = null;
   lockImg: HTMLImageElement | null = null;
   heartImg: HTMLImageElement | null = null;
   dummyImg: HTMLImageElement | null = null;
@@ -44,7 +46,6 @@ export class Renderer {
     this.particles = [];
     this.bulletImages = {};
     this.cricketCam = 0;   // 斗蛐蛐镜头：0=跟随CPU1 1=跟随CPU2 'free'=自由移动
-    this.mobileAim = null; // 移动端瞄准方向（细红线辅助）
     this.maskBands = '';   // letterbox遮罩方向缓存
     this.lockImg = null;   // 狙击锁定准心贴图
     this.heartImg = null;  // Q大招准心贴图（accurate_heart）
@@ -174,7 +175,7 @@ export class Renderer {
     const ctx = this.ctx;
     // 视野倍率：狙击豌豆（ai.visionMul=1.3）取景窗口放大30%，scale 相应缩小（同屏显示更多世界）；
     // 平滑过渡避免选角/回合重置时的画面突变。scale/offX/offY 每帧更新——鼠标→世界坐标换算（engine）自动跟随
-    this.visionZoom += ((this.visionMul || 1) - this.visionZoom) * Math.min(1, dt * 6);
+    this.visionZoom += ((this.visionMul || 1) - this.visionZoom) * Math.min(1, dt * U.visionZoomLerp);
     const vw = (this.vw = VIEW_W * this.visionZoom);
     const vh = (this.vh = VIEW_H * this.visionZoom);
     this.scale = Math.min(this.canvas.width / vw, this.canvas.height / vh);
@@ -194,8 +195,8 @@ export class Renderer {
       const tx = Math.max(0, Math.min(ARENA.w - vw, me.x - vw / 2));
       const ty = Math.max(0, Math.min(ARENA.h - vh, me.y - vh / 2));
       if (!this.camInit) { this.camX = tx; this.camY = ty; this.camInit = true; }
-      this.camX += (tx - this.camX) * Math.min(1, dt * 10);
-      this.camY += (ty - this.camY) * Math.min(1, dt * 5);
+      this.camX += (tx - this.camX) * Math.min(1, dt * U.camFollowX);
+      this.camY += (ty - this.camY) * Math.min(1, dt * U.camFollowY);
     } else if (this.cricket && this.cricketCam === 'free') {
       this.camX = Math.max(0, Math.min(ARENA.w - vw, this.camX));
       this.camY = Math.max(0, Math.min(ARENA.h - vh, this.camY));
@@ -208,20 +209,6 @@ export class Renderer {
 
     this.drawBackground(ctx);
     this.drawPlatforms(ctx);
-
-    // 移动端瞄准辅助：平台之上、角色之下，从玩家枪口沿摇杆方向画细红线
-    // 红线长度恒为640世界单位（方向向量渲染前归一化，任何情况下长度不变）
-    if (this.mobileAim && state.players[localIndex]) {
-      const mp = state.players[localIndex];
-      const mx0 = mp.x, my0 = mp.y - 34.75;
-      const nl = Math.hypot(this.mobileAim.dx, this.mobileAim.dy) || 1;
-      ctx.strokeStyle = 'rgba(255,64,64,0.6)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(mx0, my0);
-      ctx.lineTo(mx0 + (this.mobileAim.dx / nl) * 640, my0 + (this.mobileAim.dy / nl) * 640);
-      ctx.stroke();
-    }
 
     // players
     const order = state.players.map((p, i) => ({ p, i })).sort((a, b) => a.p.y - b.p.y);
@@ -462,13 +449,13 @@ export class Renderer {
     const me = state.players[localIndex], foe = state.players[1 - localIndex];
     if (!me || !foe || foe.d) return;
     const vw = this.vw || VIEW_W, vh = this.vh || VIEW_H; // 当前帧实际取景尺寸（随视野倍率变化）
-    const inView = foe.x > this.camX + 50 && foe.x < this.camX + vw - 50
-      && foe.y > this.camY + 50 && foe.y < this.camY + vh - 50;
+    const inView = foe.x > this.camX + U.enemyIndicator.margin && foe.x < this.camX + vw - U.enemyIndicator.margin
+      && foe.y > this.camY + U.enemyIndicator.margin && foe.y < this.camY + vh - U.enemyIndicator.margin;
     if (inView) return;
     const cx = this.camX + vw / 2, cy = this.camY + vh / 2;
     const dx = foe.x - cx, dy = (foe.y - 40) - cy;
-    const tX = dx > 0 ? (this.camX + vw - 46 - cx) / dx : dx < 0 ? (this.camX + 46 - cx) / dx : Infinity;
-    const tY = dy > 0 ? (this.camY + vh - 46 - cy) / dy : dy < 0 ? (this.camY + 46 - cy) / dy : Infinity;
+    const tX = dx > 0 ? (this.camX + vw - U.enemyIndicator.edge - cx) / dx : dx < 0 ? (this.camX + U.enemyIndicator.edge - cx) / dx : Infinity;
+    const tY = dy > 0 ? (this.camY + vh - U.enemyIndicator.edge - cy) / dy : dy < 0 ? (this.camY + U.enemyIndicator.edge - cy) / dy : Infinity;
     const t = Math.min(tX, tY);
     if (!isFinite(t) || t <= 0) return;
     const ex = cx + dx * t, ey = cy + dy * t;
@@ -546,9 +533,12 @@ export class Renderer {
     const ang = Math.atan2(vy || 0, vx || 1);
     const img = this.bulletImages[bt];
     if (img) {
-      // 大毁灭子弹200%（普攻大毁灭弹）；E毁灭菇弹经 sz 覆盖为普通子弹300%；樱桃弹150%、强化E巨型樱桃200%普通子弹大小，普通弹24.5
-      // 铁橄榄弹（bt11）150%、巨型橄榄弹（bt12）走Q弹sz覆盖（122.5）；星弹（bt7）按sz绘制36.75；流星（bt8）sz=750并自转
-      const size = sz && sz > 0 ? sz : (bt === 2 ? 49 : bt === 3 ? 36.75 : bt === 5 ? 49 : bt === 6 || bt === 7 ? 36.75 : bt === 9 ? 34 : bt === 11 ? 36.75 : bt === 12 ? 122.5 : 24.5);
+      // 默认绘制尺寸表见 constants.ui.bulletDraw；带 sz 的子弹（E毁灭菇弹/星弹/流星/Q大弹）由弹体覆盖
+      const BD = U.bulletDraw;
+      const size = sz && sz > 0 ? sz
+        : bt === 2 ? BD.doomBig : bt === 3 ? BD.cherry : bt === 5 ? BD.cherryBig
+        : bt === 6 ? BD.spruce : bt === 7 ? BD.star : bt === 9 ? BD.cattail
+        : bt === 11 ? BD.olive : bt === 12 ? BD.oliveBig : BD.small;
       ctx.save();
       ctx.translate(x, y);
       if (bt === 6) {
@@ -603,8 +593,8 @@ export class Renderer {
     if (charged) scale += 0.12; // 强化态稍大
     if (lockAnim > 0) {
       const e = 0.4 - lockAnim; // 消失动画开始后经过的时间
-      if (e < 0.18) scale = 1 + (e / 0.18) * 0.9;          // 放大 1 → 1.9
-      else { const k = (e - 0.18) / 0.22; scale = Math.max(0, 1.9 * (1 - k)); alpha = 1 - k * 0.7; } // 缩小消失
+      if (e < G.lock.growSec) scale = 1 + (e / G.lock.growSec) * 0.9;          // 放大 1 → 1.9
+      else { const k = (e - G.lock.growSec) / G.lock.shrinkSec; scale = Math.max(0, 1.9 * (1 - k)); alpha = 1 - k * 0.7; } // 缩小消失
     }
     const size = 120 * scale;
     ctx.save();
@@ -628,8 +618,8 @@ export class Renderer {
     let alpha = 0.95;
     if (lockAnim > 0) {
       const e = 0.4 - lockAnim;
-      if (e < 0.18) scale = 1.17 + (e / 0.18) * 0.85;          // 放大
-      else { const k = (e - 0.18) / 0.22; scale = Math.max(0, 2.02 * (1 - k)); alpha = 1 - k * 0.7; } // 缩小消失
+      if (e < G.lock.growSec) scale = 1.17 + (e / G.lock.growSec) * 0.85;          // 放大
+      else { const k = (e - G.lock.growSec) / G.lock.shrinkSec; scale = Math.max(0, 2.02 * (1 - k)); alpha = 1 - k * 0.7; } // 缩小消失
     }
     const size = 132 * scale;
     ctx.save();

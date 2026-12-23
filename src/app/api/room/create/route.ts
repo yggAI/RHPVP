@@ -1,14 +1,14 @@
 import { NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { store, storeIsShared } from '@/lib/store';
+import { constants } from '@/lib/constants';
 import { json, readJsonBody } from '@/lib/http';
 
-/** 房间码字符集：去掉易混淆的 0/O/1/I */
-const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ALPHABET = constants.net.roomCodeAlphabet;
 
 function newCode() {
   let s = '';
-  for (let i = 0; i < 4; i++) s += ALPHABET[(Math.random() * ALPHABET.length) | 0];
+  for (let i = 0; i < constants.net.codeLength; i++) s += ALPHABET[(Math.random() * ALPHABET.length) | 0];
   return s;
 }
 
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   const guard = requireSharedStore();
   if (guard) return guard;
   const body = await readJsonBody(req);
-  const name = String(body.name || 'PLAYER').slice(0, 16);
+  const name = String(body.name || 'PLAYER').slice(0, constants.net.nameMaxLen);
   const code = newCode();
   const token = randomUUID();
   const room = await store.createRoom(code, token, name, Number(body.char || 0), Number(body.skin || 0));

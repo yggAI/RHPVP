@@ -4,16 +4,12 @@
  * 直连暴露的仅是双方 IP（P2P 固有）。中继兜底经 /api/room/signal 转发游戏消息。
  */
 
+import { constants } from '../lib/constants.ts';
+const N = constants.net;
+
 const RTC_CFG = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' }, // 必须带 stun: 前缀，否则 RTCPeerConnection 构造直接抛错，联机完全不可用
-    // 公共 TURN 中继：跨网络 / 对称 NAT（手机蜂窝网络等）下 P2P 直连失败时的兜底路径
-    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
-  ],
-  iceCandidatePoolSize: 4,
+  iceServers: [...N.rtcServers] as unknown as RTCIceServer[], // STUN/TURN：直连优先，跨网络（对称NAT/蜂窝）走公共TURN兜底
+  iceCandidatePoolSize: N.icePoolSize,
 };
 
 const HAS_RTC = typeof RTCPeerConnection !== 'undefined'; // Node 测试环境无 RTC：直接中继
@@ -173,7 +169,7 @@ export class Net {
           return;
         }
       } catch (e) { /* keep waiting */ }
-      this.stateTimer = setTimeout(tick, 900);
+      this.stateTimer = setTimeout(tick, N.guestPollMs);
     };
     tick();
   }
@@ -233,7 +229,7 @@ export class Net {
 
   /* ------------ HTTP 中继兜底（直连失败时经信令服务器转发游戏消息） ------------ */
 
-  armRelay(delayMs = 8000) {
+  armRelay(delayMs = N.relayArmMs) {
     if (this.relayMode) return;
     clearTimeout(this.relayArmTimer);
     this.relayArmTimer = setTimeout(() => {
@@ -246,7 +242,7 @@ export class Net {
     console.log('[net] relay mode on', this.role);
     this.relayMode = true;
     this.flush();
-    this.relayTimer = setInterval(() => this.flush(), 200); // 200ms 合并发送一次，控制服务端指令量
+    this.relayTimer = setInterval(() => this.flush(), N.relayFlushMs); // 按节拍合并发送一次，控制服务端指令量
     this.onRelay?.();
   }
 
@@ -265,7 +261,7 @@ export class Net {
     const batch: any[] = []; // 每拍最多一次 HTTP POST：输入+快照+ping 合并为一个信令，降低服务端指令量
     if (r.input) {
       const k = JSON.stringify(r.input);
-      if (k !== r.inputKey || ++this.inputResend >= 5) { // 未变化也每约1秒兜底重发（防丢失导致按键卡死）
+      if (k !== r.inputKey || ++this.inputResend >= N.inputResend) { // 未变化也按节拍兜底重发（防丢失导致按键卡死）
         r.inputKey = k;
         this.inputResend = 0;
         batch.push(r.input);
@@ -285,14 +281,14 @@ export class Net {
     this.tx++;
     this.sendSignal(this.peer, msg).catch((e) => {
       this.relayErrs = (this.relayErrs || 0) + 1;
-      if (this.relayErrs === 12) this.onRelayError?.('中继发送持续失败，请检查网络或稍后重试');
+      if (this.relayErrs === N.relayErrAlert) this.onRelayError?.('中继发送持续失败，请检查网络或稍后重试');
     });
   }
 
   startPolling() {
     const loop = async () => {
       try { await this.pollSignals(); } catch (e) { /* retry */ }
-      this.pollTimer = setTimeout(loop, 350);
+      this.pollTimer = setTimeout(loop, N.pollIntervalMs);
     };
     loop();
   }
@@ -354,7 +350,7 @@ export class Net {
     clearInterval(this.pingTimer);
     this.pingTimer = setInterval(() => {
       if (this.dcOpen || this.relayMode) this.send({ t: 'ping', id: performance.now() });
-    }, 2000);
+    }, N.pingIntervalMs);
   }
 
   destroy() {

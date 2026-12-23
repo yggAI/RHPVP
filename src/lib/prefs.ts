@@ -33,10 +33,12 @@ function readSkins(): Record<string, number> {
   }
 }
 
-function readControlsMode(): 'pc' | 'mobile' {
+export type ControlsMode = 'pc' | 'mobile' | 'mobile2';
+
+function readControlsMode(): ControlsMode {
   const saved = localStorage.getItem(KEY_CONTROLS);
-  if (saved === 'pc' || saved === 'mobile') return saved;
-  // 未设置过：触屏设备默认移动端操作
+  if (saved === 'pc' || saved === 'mobile' || saved === 'mobile2') return saved;
+  // 未设置过：触屏设备默认移动端操作1
   return 'ontouchstart' in window || navigator.maxTouchPoints > 0 ? 'mobile' : 'pc';
 }
 
@@ -45,7 +47,7 @@ function readControlsMode(): 'pc' | 'mobile' {
 const listeners = new Set<() => void>();
 let selCache: { char: number; skin: number } | null = null;
 let skinsCache: Record<string, number> | null = null;
-let controlsCache: 'pc' | 'mobile' | null = null;
+let controlsCache: ControlsMode | null = null;
 
 function invalidate() {
   selCache = skinsCache = controlsCache = null;
@@ -63,7 +65,7 @@ export function writeSkins(map: Record<string, number>) {
   invalidate();
 }
 
-export function writeControlsMode(mode: 'pc' | 'mobile') {
+export function writeControlsMode(mode: ControlsMode) {
   localStorage.setItem(KEY_CONTROLS, mode);
   invalidate();
 }
@@ -95,7 +97,7 @@ export function useSkins(): Record<string, number> {
   );
 }
 
-export function useControlsMode(): 'pc' | 'mobile' {
+export function useControlsMode(): ControlsMode {
   return useSyncExternalStore(
     subscribePrefs,
     () => (controlsCache ??= readControlsMode()),

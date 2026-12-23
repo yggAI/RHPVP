@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { store, storeIsShared } from '@/lib/store';
+import { constants } from '@/lib/constants';
 import { json, readJsonBody } from '@/lib/http';
 
 /** 多实例部署（如 Vercel）必须用共享存储，否则房间会随机失效——直接报错而不是悄悄失败 */
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
   if (guard) return guard;
   const body = await readJsonBody(req);
   const code = String(body.code || '').toUpperCase().trim();
-  const name = String(body.name || 'PLAYER').slice(0, 16);
+  const name = String(body.name || 'PLAYER').slice(0, constants.net.nameMaxLen);
   if (!code) return json({ error: '缺少房间码' }, 400);
   const token = randomUUID();
   const room = await store.joinRoom(code, token, name, Number(body.char || 0), Number(body.skin || 0));
