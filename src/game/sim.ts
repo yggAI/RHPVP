@@ -89,6 +89,7 @@ export function createMatch(seed = 1, weapons?: WeaponDef[], opts: Record<string
     players: [makePlayer(0), makePlayer(1)],
     bullets: [],
     drones: [], // 僚机（魔法猫尾草E/Q）：{ow, x, y, state, fireT, life}
+    auras: [],  // 圣光降临光圈（究极太阳神Q）：{x, y, r, ow}——向外扩散，最大半径后消散
     fx: [],
     rnd,
     countdown: 3,
@@ -151,6 +152,10 @@ function makePlayer(i: number): Player {
     dmgRedT: 0,     // 受伤减免剩余时间（>0时 dmgRed 生效，到时恢复1）
     sweepBurst: null as any, // 究极黑橄榄E扫射状态：{left}（每帧2发±10°随机，持续1.5秒）
     bigshotFire: null as any, // 究极黑橄榄Q连发状态：{left, tick}（12发大子弹，间隔0.15秒）
+    sun: 0,         // 阳光（究极太阳神）：自动/命中获取，E消耗，HUD体力条下方显示
+    sunTick: 0,     // 自动阳光计时
+    qStateT: 0,     // 太阳神Q特殊状态剩余时间（>0：阳光获取翻倍+光圈扩散）
+    auraT: 0,       // 特殊状态光圈生成计时（每0.75秒一圈）
     lastInp: null,  // 最近一帧输入（星弹0.3秒后按当前鼠标方向转向用）
     aimVec: null,
     invuln: 0,
@@ -180,6 +185,7 @@ export function resetRound(m: Match) {
   m.players[1] = makePlayer(1);
   m.bullets.length = 0;
   if (m.drones) m.drones.length = 0;
+  if (m.auras) m.auras.length = 0; // 光圈为场上对象：回合重置时清空
   m.phase = 'countdown';
   m.phaseTimer = 3.2;
   m.countdown = 3;
@@ -218,10 +224,61 @@ export function stepMatch(m: Match, inputs: InputState[]) {
       const inp = m.phase === 'fight' ? inputs[i] : { left: false, right: false, jump: false, shoot: false };
       stepPlayer(m, p, inp);
     }
+    stepSun(m);     // 阳光系统（究极太阳神）：自动获取 + 光圈推进与碰撞
     stepBullets(m);
     stepDrones(m); // 僽机（魔法猫尾草）：跟随/降落/齐射
     checkRoundEnd(m);
     if (m.dummyMode) m.players[1].hp = MAX_HP; // 木桩无限血：每帧回满（受击仍有闪白反馈）
+  }
+}
+
+/** 阳光获取（究极太阳神）：特殊状态期间获取翻倍 */
+function addSun(m: Match, p: Player, n: number) {
+  const w = m.weapons[p.i];
+  const mul = p.qStateT > 0 ? ((w && w.sun && w.sun.stateMul) || 2) : 1;
+  p.sun += n * mul;
+}
+
+/** 阳光系统（究极太阳神）：每3秒自动获得阳光；Q特殊状态光圈扩散/碰撞/伤害 */
+function stepSun(m: Match) {
+  for (let i = 0; i < 2; i++) {
+    const p = m.players[i];
+    const w = m.weapons[i];
+    if (!w || !w.sun || p.dead) continue;
+    // 自动阳光：每 autoInterval 秒获得 autoGain 点
+    p.sunTick += DT;
+    if (p.sunTick >= w.sun.autoInterval) {
+      p.sunTick -= w.sun.autoInterval;
+      addSun(m, p, w.sun.autoGain);
+    }
+    // Q特殊状态计时
+    if (p.qStateT > 0) {
+      p.qStateT = Math.max(0, p.qStateT - DT);
+      // 每 auraEvery 秒在自身当前位置向外扩散一圈淡金色光圈（施放瞬间由Q分支生成第一圈）
+      p.auraT -= DT;
+      if (p.auraT <= 0) {
+        p.auraT += CH.solarcabbage.ult.auraEvery;
+        m.auras.push({ x: p.x, y: p.y - RING_R, r: 0, ow: p.i });
+      }
+    }
+  }
+  // 光圈推进：半径按75%弹速扩大，最大半径后消散；碰敌人不消失
+  const A = CH.solarcabbage.ult;
+  const spd = BULLET_SPEED * A.auraSpeedMul;
+  for (let k = m.auras.length - 1; k >= 0; k--) {
+    const a = m.auras[k];
+    a.r += spd * DT;
+    if (a.r >= A.auraMax) { m.auras.splice(k, 1); continue; }
+    // 敌人碰到光圈边缘：每帧50伤害 + 施放者获得5阳光（特殊状态翻倍为10）
+    const foe = m.players[1 - a.ow];
+    if (foe && !foe.dead) {
+      const d = Math.hypot(foe.x - a.x, (foe.y - G.ringRadius) - a.y);
+      if (Math.abs(d - a.r) <= G.hitbox.halfWidth + A.auraWidth) {
+        dealDamage(m, foe, A.auraDmg); // 应用受伤减免
+        foe.hurtTimer = G.hurt.tick;   // 持续tick类僵直
+        addSun(m, m.players[a.ow], A.auraSunGain);
+      }
+    }
   }
 }
 
@@ -316,6 +373,22 @@ function fireBigshot(m: Match, p: Player, w: WeaponDef, inp: InputState) {
   p.kick = 1;
 }
 
+/** 太阳神流星（究极太阳神E/Q共用）：从落点正上方直坠，落地对半径内敌人造成伤害（无散射，与杨桃流星不同） */
+function spawnSunMeteor(m: Match, p: Player, tx: number, ty: number, cfg: any) {
+  const A = CH.solarcabbage.ability;
+  m.bullets.push({
+    x: tx, y: ty - G.sunmeteor.dropHeight,
+    vx: 0, vy: BULLET_SPEED * (cfg.fallSpeedMul || A.fallSpeedMul), // 200%弹速直坠
+    owner: p.i, life: 99, dmg: 0, bt: cfg.bt != null ? cfg.bt : Math.max(0, BULLET_TYPES.indexOf(cfg.bullet || 'sunmeteor')), r: 0,
+    sz: cfg.size || A.size,          // 600px 流星
+    meteor: true, landY: ty,         // 复用流星步进框架（y>=landY 触发爆炸）
+    blastR: cfg.blastR || A.blastR,  // 半径200
+    blastDmg: cfg.blastDmg || A.blastDmg, // 1500
+    sunMeteor: true,                 // 标记：爆炸无散射
+  });
+  m.fx.push({ t: 'muzzle', x: tx, y: ty, dir: 0 });
+}
+
 /** 单发出膛：自植物光环圆心射向鼠标指针（isFin 为末发；大毁灭连射时该发为大毁灭弹） */
 function fireShot(m: Match, p: Player, w: WeaponDef, isFin: boolean, inp: InputState) {
   p.kick = 1;
@@ -327,7 +400,23 @@ function fireShot(m: Match, p: Player, w: WeaponDef, isFin: boolean, inp: InputS
   const speed = w.speed || BULLET_SPEED; // 狙击豌豆等武器可自定义弹速
   let vx = p.facing * speed;
   let vy = 0;
-  if (Number.isFinite(inp.mx) && Number.isFinite(inp.my)) {
+  if (w.lob) {
+    // 【投手类子弹】：受重力，按初速度解算击中鼠标位置的抛物线抛射角
+    //（tanθ = (v² − √(v⁴ − g(g·d² + 2·yUp·v²))) / (g·d)，两解取与水平夹角小的=低弹道）
+    const v = speed * (w.speedMul || 1);
+    const g = G.gravity;
+    const mx = Number.isFinite(inp.mx) ? inp.mx : p.x + p.facing * 600; // 无鼠标：水平朝向前方600px
+    const my = Number.isFinite(inp.my) ? inp.my : sy;
+    const dx = mx - sx, d = Math.abs(dx), yUp = sy - my; // yUp：目标相对射手高度（向上为正）
+    const disc = v * v * v * v - g * (g * d * d + 2 * yUp * v * v);
+    let th: number;
+    if (d < 1) th = Math.PI / 2;          // 鼠标在正上/正下：竖直上抛
+    else if (disc < 0) th = Math.PI / 4;  // 超出射程：45°最大射程角
+    else th = Math.atan((v * v - Math.sqrt(disc)) / (g * d)); // 低弹道解（与水平夹角小）
+    const dir = dx >= 0 ? 1 : -1;
+    vx = Math.cos(th) * v * dir;
+    vy = -Math.sin(th) * v;               // 向上抛射（重力每帧加到 vy）
+  } else if (Number.isFinite(inp.mx) && Number.isFinite(inp.my)) {
     const dx = inp.mx - sx;
     const dy = inp.my - sy;
     const len = Math.hypot(dx, dy);
@@ -345,6 +434,10 @@ function fireShot(m: Match, p: Player, w: WeaponDef, isFin: boolean, inp: InputS
     r: fin ? (fin.r || 0) : 0,
     life: fin ? G.bulletLife : (w.life || G.bulletLife), // 狙击豌豆等远程武器可自定义弹道存活时间
   };
+  if (w.lob) {
+    bullet.lob = true;                     // 投手弹：飞行中受重力，遇地面消失
+    if (w.sun && w.sun.hitGain) bullet.sunGain = w.sun.hitGain; // 击中敌人获得阳光
+  }
   // 究极杉叶追踪子弹：接触不消失，接触时每0.1秒结算一次（伤害+冻结值+能量），75像素内索敌
   if (w.tick) {
     bullet.tick = w.tick;
@@ -570,8 +663,9 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         p.shootCd = foeInField ? (w.fieldCooldown || w.cooldown) : w.cooldown;
         fireStarFan(m, p, w);
       }
-    } else if (w.type === 'burst') {
-      // 连发进行中：按帧计数逐发打出，同一点出膛后自然排成横向
+    } else if (w.type === 'burst' || w.type === 'lob') {
+      // 连发进行中：按帧计数逐发打出，同一点出膛后自然排成横向；
+      // lob（究极太阳神）：同 burst 连发节奏，弹道为【投手类子弹】（fireShot 内按 w.lob 解算抛射角）
       const ivTicks = Math.max(1, Math.round((w.interval || G.burst.interval) / DT));
       if (p.burstLeft > 0) {
         p.burstTick--;
@@ -709,6 +803,22 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         fireSweepBurstFrame(m, p, w, inp);
         p.sweepBurst.left--;
         if (p.sweepBurst.left <= 0) p.sweepBurst = null;
+      }
+    } else if (ab && ab.kind === 'sunmeteorE') {
+      // E天降神光（究极太阳神）：无冷却，消耗200阳光，向鼠标位置砸下600px流星
+      //（正上方900px处以200%弹速直坠，落地对200px内敌人1500伤害；与杨桃流星不同：无散射）
+      // 阳光不足200时按下无效（不消耗）
+      if (p.abilityBuf > 0) {
+        p.abilityBuf = 0;
+        const S = w.sun;
+        const cost = ab.cost || (S && S.costE) || CH.solarcabbage.sun.costE;
+        if (p.sun >= cost && !frozen) { // 完全冰冻中不能施放；阳光不足时按下无效（不消耗）
+          p.sun -= cost;
+          const tx = Number.isFinite(inp.mx) ? clamp(inp.mx, 0, ARENA.w) : clamp(p.x + p.facing * 600, 0, ARENA.w);
+          const ty = Number.isFinite(inp.my) ? clamp(inp.my, 100, ARENA.ground) : Math.min(p.y, ARENA.ground - 100);
+          spawnSunMeteor(m, p, tx, ty, ab);
+          p.kick = 1;
+        }
       }
     } else if (ab) {
       const ivTicks = Math.max(1, Math.round((ab.interval || G.burst.interval) / DT));
@@ -854,6 +964,24 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
           fireBigshot(m, p, w, inp);
         }
         if (bf.left <= 0) p.bigshotFire = null;
+      }
+    } else if (ult && ult.kind === 'sunstate') {
+      // Q圣光降临（究极太阳神）：冷却20秒，自身半径300px内随机砸下3发同E的流星，进入8秒特殊状态
+      // 特殊状态：阳光获取翻倍（stepSun处理）；每0.75秒在自身当前位置扩散一圈淡金色光圈
+      if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能施放
+        p.qBuf = 0;
+        p.qCd = ult.cooldown || CH.solarcabbage.ult.cooldown;
+        for (let k = 0; k < ult.meteors; k++) {
+          // 圆形内均匀随机落点（仿真内随机，保持确定性）
+          const ang = m.rnd() * Math.PI * 2;
+          const dist = Math.sqrt(m.rnd()) * ult.meteorSpread;
+          const tx = clamp(p.x + Math.cos(ang) * dist, 0, ARENA.w);
+          const ty = clamp(p.y - RING_R + Math.sin(ang) * dist, 100, ARENA.ground);
+          spawnSunMeteor(m, p, tx, ty, ult);
+        }
+        p.qStateT = ult.stateDur || CH.solarcabbage.ult.stateDur;
+        p.auraT = 0; // 施放瞬间立即扩散第一圈
+        p.kick = 1;
       }
     } else if (p.qBuf > 0 && ult && p.qCharges >= ult.minCharges && p.qLockT <= 0 && p.qLockAnim <= 0 && !frozen) { // 完全冰冻中不能攻击
       p.qBuf = 0;
@@ -1172,6 +1300,7 @@ function stepBullets(m: Match) {
       // 高速弹分段推进：每段位移不超过22px（小于判定框半宽24），确保3920px/s也不会穿透
       const n = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy || 0) * DT) / 22));
       for (let k = 0; k < n && !dead; k++) {
+        if (b.lob) b.vy += (G.gravity * DT) / n; // 【投手类子弹】受重力（分段内按比例积分）
         b.x += (b.vx * DT) / n;
         b.y += ((b.vy || 0) * DT) / n;
         dead = b.x < -60 - br || b.x > ARENA.w + 60 + br
@@ -1204,6 +1333,7 @@ function stepBullets(m: Match) {
               dealDamage(m, p, hitDmg); // 应用受伤减免并记录木桩统计
               cattailHit(m, m.players[b.owner], b);
               p.hurtTimer = G.hurt.hit;
+              if (b.sunGain) addSun(m, m.players[b.owner], b.sunGain); // 阳光卷心菜子弹命中敌人获得阳光
               // 【击退子弹】：把敌人沿子弹移动方向推动 knock 像素；其余子弹保持原有冲量反馈
               if (b.knock) applyKnock(p, b);
               else if (!p.dummy) { p.vx += Math.sign(b.vx) * G.knockback.impulse; p.vy = Math.min(p.vy, G.knockback.lift); } // 木桩不移动：免击退
@@ -1272,9 +1402,10 @@ function starMeteorBlast(m: Match, x: number, y: number, owner: number, b: Bulle
       m.fx.push({ t: 'hit', x: p.x, y: p.y - 34.75, dir: Math.sign(p.x - x) || 0 });
     }
   }
-  m.fx.push({ t: 'starmeteor', x, y, dir: 0 });
-  // 360°内每10°共36个方向，每方向散射4颗（沿射线依次错开24px），只会直线移动
-  const n = b.rays || CH.ultimatestar.ult.rays, per = b.perRay || CH.ultimatestar.ult.perRay;
+  m.fx.push({ t: b.sunMeteor ? 'sunblast' : 'starmeteor', x, y, dir: 0 });
+  // 360°内每10°共36个方向，每方向散射4颗（沿射线依次错开24px），只会直线移动；
+  // 太阳神流星（sunMeteor标志）落地无散射（与杨桃流星不同）
+  const n = b.sunMeteor ? 0 : (b.rays || CH.ultimatestar.ult.rays), per = b.sunMeteor ? 0 : (b.perRay || CH.ultimatestar.ult.perRay);
   for (let a = 0; a < n; a++) {
     const ang = (a / n) * Math.PI * 2;
     const ux = Math.cos(ang), uy = Math.sin(ang);
@@ -1336,9 +1467,12 @@ export function snapshot(m: Match) {
       d: p.dead ? 1 : 0, st: p.animState,
       dm: p.dummy ? 1 : 0, // 木桩标记
       drn: Math.round((p.drs || 0) * 10) / 10, // 猫尾草Q特殊状态剩余秒数
+      sun: Math.round(p.sun || 0), // 阳光（究极太阳神，HUD体力条下方显示）
+      qst: Math.round((p.qStateT || 0) * 10) / 10, // 太阳神Q特殊状态剩余秒数
     })),
     b: m.bullets.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.vx), Math.round(b.vy), b.owner, b.bt, Math.round(b.sz || 0)]),
     dr: (m.drones || []).map((d) => [Math.round(d.x), Math.round(d.y), d.ow, d.dir || (m.players[d.ow] ? m.players[d.ow].facing : 1)]), // 僚机 [x, y, 主人索引, 攻击方向（随移动趋势）]
+    aur: (m.auras || []).map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.r), a.ow]), // 圣光降临光圈 [x, y, r, 施放者]
     fx: m.fx.map((f) => [f.t, Math.round(f.x), Math.round(f.y), f.dir || 0]),
   };
 }
@@ -1472,7 +1606,7 @@ export function aiInput(m, me) {
   me.qDelay = Math.max(0, (me.qDelay || 0) - DT);
   // Q备射条件：新星/永冻霜叶/杨桃流星/重型橄榄弹冷却好即备射；自爆型敌人进入爆炸半径(400)内；充能型充能足够
   // 冻结期间不备射（同上，避免解冻后Q永远施放不出）
-  const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' || ab.ult.kind === 'dronstate' || ab.ult.kind === 'sweepq' || ab.ult.kind === 'bigshot' ? (me.qCd || 0) <= 0
+  const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' || ab.ult.kind === 'dronstate' || ab.ult.kind === 'sweepq' || ab.ult.kind === 'bigshot' || ab.ult.kind === 'sunstate' ? (me.qCd || 0) <= 0
     : ab.ult.kind === 'selfblast' ? Math.hypot(dx, dy) < constants.ai.selfblastRange
     : me.qCharges >= ab.ult.minCharges);
   if (!qReady) {

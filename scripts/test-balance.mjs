@@ -213,5 +213,108 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   ok(olive.dmgRed === 1, `E结束后减伤恢复（dmgRed=${olive.dmgRed}）`);
 }
 
+// ===== 场景6：究极太阳神卷心菜（index 9）：阳光系统/投手弹/E流星/Q圣光降临 =====
+{
+  const SOLAR = 8, CABBAGE_BT = BULLET_TYPES.indexOf('cabbage'), SUNMETEOR_BT = BULLET_TYPES.indexOf('sunmeteor');
+  const m = createMatch(111, [CHARACTERS[SOLAR].weapon, { type: 'none' }]);
+  for (let t = 0; t < 200; t++) stepMatch(m, [{}, {}]); // 待机进入fight阶段（countdown 3.2秒=192帧）
+  const me = m.players[0], foe = m.players[1];
+  ok(me.sun === 25, `每3秒自动获得25阳光（3.3秒后阳光${me.sun}）`);
+  // 普攻：5发300伤害、间隔0.15、弹速175%、投手抛物线经过鼠标点
+  const sy0 = me.y - 34.75;
+  const mx0 = me.x + 600, my0 = sy0; // 水平600px处（同高）
+  stepMatch(m, [{ shoot: true, mx: mx0, my: my0 }, {}]); // 首发当帧
+  const shots = [], shotSpeeds = [];
+  let crossY = null, gravOk = false, prevVy = null;
+  for (let t = 0; t < 40; t++) {
+    m.bullets.forEach(b => {
+      if (b.owner === 0 && b.bt === CABBAGE_BT && !shots.includes(b)) {
+        shots.push(b);
+        shotSpeeds.push(Math.hypot(b.vx, b.vy)); // 出膛初速（重力未改变前）
+        if (shots.length === 1) prevVy = b.vy;
+      }
+    });
+    const p0 = shots[0];
+    if (p0) {
+      if (crossY == null && p0.x >= mx0) crossY = p0.y; // x 跨越鼠标点时的 y
+      if (prevVy != null && p0.vy - prevVy > 25) gravOk = true; // 每帧 vy 增加 g·DT=30（容差25）
+      prevVy = p0.vy;
+    }
+    stepMatch(m, [{ mx: mx0, my: my0 }, {}]);
+  }
+  ok(shots.length === 5, `普攻投出5发阳光子弹（实际${shots.length}）`);
+  ok(shots.every(b => b.dmg === 300), `每发300伤害`);
+  ok(shotSpeeds.every(v => Math.abs(v - 980 * 1.75) < 12), `弹速175%（1715，实测${shotSpeeds[0] && shotSpeeds[0].toFixed(0)}，收集帧已含一帧重力）`);
+  ok(shots.every(b => b.lob), `子弹带【投手类子弹】标记（lob）`);
+  ok(gravOk, `投手弹受重力（vy逐帧+30）`);
+  // 离散帧积分（分段欧拉）与解析抛物线存在数值误差，容差50px
+  ok(crossY != null && Math.abs(crossY - my0) < 50, `抛物线击中鼠标位置（偏差${crossY == null ? '未到达' : Math.abs(crossY - my0).toFixed(0)}px）`);
+  // 命中敌人获得阳光：等普攻冷却2秒结束后再射，敌人放在落点
+  foe.x = me.x + 420; foe.hp = MAX_HP;
+  for (let t = 0; t < 130; t++) stepMatch(m, [{}, {}]); // 冷却结束
+  const sunBefore = me.sun;
+  stepMatch(m, [{ shoot: true, mx: foe.x, my: foe.y - 31.5 }, {}]);
+  for (let t = 0; t < 40; t++) stepMatch(m, [{ mx: foe.x, my: foe.y - 31.5 }, {}]);
+  ok(me.sun >= sunBefore + 20, `子弹击中敌人获得20阳光（+${me.sun - sunBefore}）`);
+  ok(MAX_HP - foe.hp >= 300, `投手弹命中造成300伤害（${MAX_HP - foe.hp}）`);
+  // E：阳光不足200无效；白盒置满200后消耗施放，流星落鼠标位置
+  const m2 = createMatch(112, [CHARACTERS[SOLAR].weapon, { type: 'none' }]);
+  for (let t = 0; t < 200; t++) stepMatch(m2, [{}, {}]); // 进入fight阶段
+  const me2 = m2.players[0];
+  stepMatch(m2, [{ ability: true, mx: me2.x + 500, my: me2.y - 34.75 }, {}]);
+  ok(me2.sun === 25 && !m2.bullets.some(b => b.meteor), `阳光不足200时E无效不消耗（阳光${me2.sun}）`);
+  me2.sun = 260;
+  stepMatch(m2, [{}, {}]); // 松开E（重置按键边沿）
+  stepMatch(m2, [{ ability: true, mx: me2.x + 500, my: me2.y - 34.75 }, {}]);
+  const met = m2.bullets.find(b => b.meteor && b.owner === 0);
+  ok(me2.sun === 60 && !!met, `E消耗200阳光释放（剩${me2.sun}）`);
+  ok(!!met && met.sz === 600 && Math.abs(met.vy - 980 * 2) < 2 && met.blastR === 200 && met.blastDmg === 1500, `流星600px/坠速200%弹速/爆炸半径200/伤害1500`);
+  ok(!!met && Math.abs(met.x - (me2.x + 500)) < 1 && met.y < me2.y - 800, `流星从鼠标位置正上方砸下`);
+  // 流星落地爆炸：敌人在落点200内 → 1500伤害
+  const foe2 = m2.players[1];
+  foe2.x = me2.x + 500 + 150; foe2.y = me2.y; foe2.hp = MAX_HP;
+  const hpB = foe2.hp;
+  for (let t = 0; t < 60 && m2.bullets.some(b => b.meteor && b.owner === 0); t++) stepMatch(m2, [{}, {}]);
+  ok(hpB - foe2.hp === 1500, `流星落地对200内敌人1500伤害（实际${hpB - foe2.hp}）`);
+  ok(!m2.bullets.some(b => b.bt === SUNMETEOR_BT || (b.owner === 0 && b.bt === CABBAGE_BT && b.meteor)), '爆炸后无散射子弹（与杨桃流星不同）');
+  // Q：开局冷却20秒；白盒清冷却后施放：3发流星落点在自身300内 + 特殊状态8秒 + 光圈
+  for (let t = 0; t < 60 * 21 && me2.qCd > 0; t++) stepMatch(m2, [{}, {}]);
+  ok(me2.qCd <= 0, 'Q冷却20秒到期');
+  me2.sun = 0;
+  stepMatch(m2, [{ q: true, mx: me2.x + 600, my: me2.y - 34.75 }, {}]);
+  const qMets = m2.bullets.filter(b => b.meteor && b.owner === 0);
+  ok(qMets.length === 3, `Q砸下3发流星（实际${qMets.length}）`);
+  ok(qMets.every(b => Math.hypot(b.x - me2.x, (b.landY) - (me2.y - 34.75)) <= 300 + 1), `流星落点都在自身半径300内`);
+  ok(me2.qStateT > 7.9, `进入8秒特殊状态（剩余${me2.qStateT.toFixed(2)}）`);
+  ok(m2.auras.length === 1, `施放瞬间扩散第一圈光圈（当前${m2.auras.length}圈）`);
+  // 特殊状态阳光翻倍：把敌人移出光圈最大半径（1000）避免光圈命中干扰，3秒自动50（而非25）
+  foe2.x = me2.x + 1600; foe2.y = me2.y;
+  const sB = me2.sun;
+  let auraSpawned = 0;
+  for (let t = 0; t < 60 * 3; t++) {
+    const n0 = m2.auras.length;
+    stepMatch(m2, [{}, {}]);
+    if (m2.auras.length > n0) auraSpawned += m2.auras.length - n0; // 新生成圈数（早期圈扩至1000已消散）
+  }
+  ok(me2.sun - sB === 50, `特殊状态自动阳光翻倍（3秒+${me2.sun - sB}）`);
+  ok(auraSpawned === 4, `每0.75秒扩散一圈（3秒新生成${auraSpawned}圈+首圈共5圈）`);
+  // 光圈扩散速度75%弹速、最大1000后消散；碰敌人每帧50伤害+5阳光（翻倍10）
+  const ring = m2.auras[0];
+  const rBefore = ring.r;
+  stepMatch(m2, [{}, {}]);
+  ok(Math.abs(ring.r - rBefore - 980 * 0.75 * (1 / 60)) < 1, `光圈扩散速度75%弹速（735/s）`);
+  foe2.x = ring.x + ring.r + 10; foe2.y = ring.y + 34.75; foe2.hp = MAX_HP; // 敌人贴光圈边缘
+  const sB2 = me2.sun, hpB2 = foe2.hp;
+  for (let t = 0; t < 10; t++) {
+    stepMatch(m2, [{}, {}]);
+    foe2.x = ring.x + ring.r + 10; foe2.y = ring.y + 34.75; // 每帧保持贴圈
+  }
+  ok(hpB2 - foe2.hp >= 400, `敌人碰光圈每帧50伤害（10帧共${hpB2 - foe2.hp}）`);
+  ok(me2.sun - sB2 >= 80, `碰到光圈获得阳光（10帧共+${me2.sun - sB2}，特殊状态每帧10）`);
+  // 光圈到1000消散：推进至全部超时
+  for (let t = 0; t < 60 * 14; t++) stepMatch(m2, [{}, {}]);
+  ok(m2.auras.length === 0 && me2.qStateT === 0, `光圈扩至1000消散、特殊状态8秒结束（剩${m2.auras.length}圈，qState=${me2.qStateT}）`);
+}
+
 console.log(fail === 0 ? '\n=== 全部通过 ===' : `\n=== ${fail} 项失败 ===`);
 process.exit(fail === 0 ? 0 : 1);

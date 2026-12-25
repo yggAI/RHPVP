@@ -129,6 +129,20 @@ export const CHARACTERS: Character[] = [
       { id: 'classic', name: '经典', file: '/assets/ref/ultimatehelmetgatling.png' },
     ],
   },
+  {
+    id: 'solarcabbage',
+    name: '究极太阳神卷心菜',
+    subtitle: 'ULTIMATE SOLAR CABBAGE',
+    weapon: constants.characters.solarcabbage as WeaponDef,
+    codex: {
+      attack: '日光弹投掷：每 2 秒向鼠标位置投出 5 发阳光卷心菜子弹（每发 300 伤害，两发间隔 0.15 秒，弹速为普通子弹的 175%）。子弹类型为【投手类子弹】：受重力影响，出膛时按初速度解算击中鼠标位置的抛物线弹道（有两个解时取与水平方向夹角小的），每一发都实时瞄准，碰到地面后消失。子弹击中敌人时获得 20 阳光。此外每 3 秒自动获得 25 阳光（阳光显示在体力条下方，斗蛐蛐观战跟随模式只显示跟随角色）。',
+      ability: '天降神光（E）：无冷却，消耗 200 阳光，向鼠标位置砸下一颗 600px 的流星（从落点正上方 900px 处以 200% 弹速直坠）。流星落地后对半径 200 像素内的敌人造成 1500 伤害。阳光不足 200 时无法释放。',
+      ult: '圣光降临（Q）：冷却 20 秒（开局即进入 20 秒冷却），立即在自身半径 300 像素内随机砸下 3 发同 E 的流星，并进入 8 秒特殊状态：期间阳光获取翻倍（自动 50/3 秒、命中 40/发）；每 0.75 秒在自身当前位置向外扩散一圈半透明淡金色光圈（扩散速度为普通弹速的 75%，最大半径 1000 像素）——敌人碰到光圈时每帧受到 50 伤害，自己获得 5 阳光（特殊状态翻倍为 10）。光圈碰到敌人不会消失，扩散至最大半径后消散。',
+    },
+    skins: [
+      { id: 'classic', name: '经典', file: '/assets/ref/solarcabbage.png' },
+    ],
+  },
 ];
 
 export function loadImage(src: string): Promise<HTMLImageElement> {

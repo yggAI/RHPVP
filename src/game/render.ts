@@ -15,6 +15,7 @@ export interface ViewPlayer {
   e: number; lk: number; la: number; qk: number; qa: number; qc: number; qd: number;
   ds: number; fz: number; fzn: number; en: number; mg: number; fzc: number; mr: number;
   dummy?: boolean;
+  sun?: number; qst?: number; // 阳光/太阳神Q特殊状态剩余秒数
 }
 
 export interface View {
@@ -22,6 +23,7 @@ export interface View {
   players: ViewPlayer[];
   bullets: Array<[number, number, number, number, number, number, number?]>;
   drones: Array<{ x: number; y: number; ow: number; f: number }>;
+  auras?: Array<{ x: number; y: number; r: number; ow: number }>; // 圣光降临光圈
 }
 
 export class Renderer {
@@ -128,6 +130,11 @@ export class Renderer {
         this.burst(x, y - 100, 0, 30, ['#ff8a9a', '#ffffff', '#7ab8ff', '#ffd0d8'], 520, 0.7);
         this.shake = Math.max(this.shake, 14);
       }
+      else if (type === 'sunblast') { // [太阳神流星]：落地淡金色冲击环+金色星屑爆发（无散射，与杨桃流星不同）
+        this.bigFx.push({ x, y, life: 0.8, max: 0.8, ring: true, r: 200, color: '255,213,120' });
+        this.burst(x, y - 100, 0, 30, ['#ffd76a', '#ffffff', '#ffb14a', '#fff2c8'], 520, 0.7);
+        this.shake = Math.max(this.shake, 14);
+      }
       else if (type === 'doomblast') { // [毁灭菇爆炸]：爆炸云图（紫云高350px）+ 半透明淡紫覆盖圈（半径400）
         this.bigFx.push({ x, y, life: 0.95, max: 0.95 });
         this.burst(x, y - 120, 0, 26, ['#b48ae0', '#8a5cc8', '#e6d4ff', '#6a3fa0'], 480, 0.7);
@@ -209,6 +216,22 @@ export class Renderer {
 
     this.drawBackground(ctx);
     this.drawPlatforms(ctx);
+
+    // 圣光降临光圈（究极太阳神Q）：半透明淡金色扩散环，碰敌人不消失，扩至最大半径后消散
+    for (const a of state.auras || []) {
+      if (a.r <= 2) continue;
+      const pulse = 0.42 + 0.12 * Math.sin(performance.now() / 110 + a.x);
+      ctx.strokeStyle = `rgba(255,213,120,${pulse.toFixed(3)})`;
+      ctx.lineWidth = 16;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255,238,190,${(pulse * 0.55).toFixed(3)})`;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, Math.max(1, a.r - 12), 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // players
     const order = state.players.map((p, i) => ({ p, i })).sort((a, b) => a.p.y - b.p.y);
@@ -538,14 +561,14 @@ export class Renderer {
       const size = sz && sz > 0 ? sz
         : bt === 2 ? BD.doomBig : bt === 3 ? BD.cherry : bt === 5 ? BD.cherryBig
         : bt === 6 ? BD.spruce : bt === 7 ? BD.star : bt === 9 ? BD.cattail
-        : bt === 11 ? BD.olive : bt === 12 ? BD.oliveBig : BD.small;
+        : bt === 11 ? BD.olive : bt === 12 ? BD.oliveBig : bt === 13 ? BD.cabbage : BD.small;
       ctx.save();
       ctx.translate(x, y);
       if (bt === 6) {
         // 究极杉叶子弹：持续自转（13 rad/s，狙击准心的5倍），不随弹道方向翻转
         ctx.rotate(this.spruceSpin);
-      } else if (bt === 8) {
-        // 杨桃流星：落地前持续旋转
+      } else if (bt === 8 || bt === 14) {
+        // 杨桃流星/太阳神流星：落地前持续旋转
         ctx.rotate(this.meteorSpin);
       } else if (bt === 9) {
         // 魔法猫尾草尖刺：原图斜向右上约45°，顺时针转平后随弹道方向对齐；

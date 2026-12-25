@@ -25,7 +25,7 @@ export const constants = {
     ringRadius: 34.75,          // 植物光环半径（与 sprite TARGET_MAX/2 + RING_PAD 一致）
     bulletSpeed: 980,           // 标准弹速
     bulletLife: 1.25,           // 标准弹道寿命（秒）
-    bulletTypes: ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor', 'cattail', 'cactus', 'olive', 'oliveBig'],
+    bulletTypes: ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor', 'cattail', 'cactus', 'olive', 'oliveBig', 'cabbage', 'sunmeteor'],
     defaultWeapon: { dmg: 8, cooldown: 0.16 }, // 无武器/占位（orb 弹）
     spawn: { x: 250 },          // 出生点距左右边界
     knockback: { impulse: 60, lift: -140 }, // 受击冲量（水平/上抬）——非【击退子弹】的通用反馈
@@ -35,6 +35,7 @@ export const constants = {
     freeze: { duration: 1.5, critBase: 500, critStep: 100, slowMul: 0.75 }, // 【冻结】时长/临界/每次+100/减速75%
     trackRadius: 150,           // 【追踪子弹】索敌半径
     spruce: { contactRadius: 18, freezeAdd: 5, energyAdd: 5 }, // 究极云杉接触判定/冻结值/能量
+    sunmeteor: { dropHeight: 900 },  // 太阳神流星起始高度（正上方坠下）
     star: {
       contactRadius: 12,
       fanAngles: [0, 72, -72, 144, -144], // 五向星扇（右/上下72°/144°）
@@ -159,6 +160,19 @@ export const constants = {
       // 每发命中冷却1帧、命中敌人5次后消失（可为同一敌人），消失时散射小子弹（无范围伤害特效）
       ult: { kind: 'bigshot', cooldown: 16, startCd: 16, shots: 12, interval: 0.15, dmg: 300, bullet: 'oliveBig', size: 122.5, pierce: 5, knock: 200, life: 1.5, scRays: 36, scPer: 4, scDmg: 80, scBullet: 'olive', scKnock: 50 },
     },
+    solarcabbage: {
+      // 【投手类子弹】：受重力，出膛时按初速度解算击中鼠标位置的抛物线（两解取与水平夹角小的），遇地面消失
+      type: 'lob', count: 5, dmg: 300, cooldown: 2, interval: 0.15, bullet: 'cabbage', speedMul: 1.75, lob: true,
+      // 阳光系统：每3秒自动获得25阳光；子弹击中敌人获得20阳光；E消耗200；特殊状态期间获取翻倍
+      sun: { autoGain: 25, autoInterval: 3, hitGain: 20, costE: 200, stateMul: 2 },
+      ai: { prefDist: 380, prefRange: 120 },
+      // E天降神光：无冷却，消耗200阳光，向鼠标位置砸下600px流星（正上方坠下，速度200%弹速），落地对200px内敌人1500伤害
+      ability: { kind: 'sunmeteorE', cost: 200, bullet: 'sunmeteor', size: 600, fallSpeedMul: 2, blastR: 200, blastDmg: 1500 },
+      // Q圣光降临：20秒冷却，自身半径300px内随机砸下3发同E的流星，进入8秒特殊状态：
+      // 阳光获取翻倍；每0.75秒在自身处扩散淡金色光圈（扩散速度75%弹速，最大半径1000），
+      // 敌人碰到光圈每帧受50伤害、自己获得5阳光（特殊状态翻倍为10）；光圈碰到敌人不消失，扩至最大后消散
+      ult: { kind: 'sunstate', cooldown: 20, startCd: 20, meteors: 3, meteorSpread: 300, stateDur: 8, auraEvery: 0.75, auraSpeedMul: 0.75, auraMax: 1000, auraDmg: 50, auraSunGain: 5, auraWidth: 12 },
+    },
   },
 
   /* ---------------- 联机 ---------------- */
@@ -170,7 +184,7 @@ export const constants = {
     roomCodeAlphabet: 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', // 去掉易混淆的 0/O/1/I
     pollIntervalMs: 350,   // 信令轮询间隔
     guestPollMs: 900,      // 房主等待 guest 的房间状态轮询
-    relayArmMs: 8000,      // 直连未建立时启用 HTTP 中继兜底的延迟
+    relayArmMs: 20000,     // 直连未建立时启用 HTTP 中继兜底的延迟（20秒）
     relayFlushMs: 200,     // 中继合并发送节拍
     inputResend: 5,        // 输入未变化时的兜底重发拍数
     relayErrAlert: 12,     // 中继连续失败N次提示
@@ -195,7 +209,7 @@ export const constants = {
     enemyIndicator: { margin: 50, edge: 46 }, // 屏幕外敌人指示箭头
     bulletDraw: {  // 子弹默认绘制尺寸（世界单位；普通弹24.5 的百分比见各角色注释）
       small: 24.5, doomBig: 49, cherry: 36.75, cherryBig: 49, spruce: 36.75, star: 36.75,
-      cattail: 34, olive: 36.75, oliveBig: 122.5,
+      cattail: 34, olive: 36.75, oliveBig: 122.5, cabbage: 36.75,
     },
     drone: { hoverOffset: 52, landSpeed: 360, followLerp: 8, fallLerp: 6, spawnOffsetY: 200, summonFxY: 160, lifetime: 5, fireInterval: 0.15, speedMul: 1.5, columnGap: 26, bulletDmg: 160, bulletRadius: 12 },
     playerHudRing: 34.75, // HUD/特效常用锚点（角色中心距脚底）

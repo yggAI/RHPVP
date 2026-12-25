@@ -224,9 +224,12 @@ function viewFromMatch(m: Match) {
       fz: Math.round(p.fz || 0), fzn: Math.round((p.fzT || 0) * 10) / 10, en: Math.round(p.energy || 0),
       mg: Math.round((p.magT || 0) * 10) / 10,
       fzc: Math.round(p.fzCrit || 0), mr: Math.round(p.magR || 0),
+      sun: Math.round(p.sun || 0), // 阳光（体力条下方显示，>0才显示）
+      qst: Math.round((p.qStateT || 0) * 10) / 10, // 太阳神Q特殊状态剩余秒数
     })),
     bullets: m.bullets.map((b: any) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt, Math.round(b.sz || 0)]),
     drones: (m.drones || []).map((d: any) => ({ x: d.x, y: d.y, ow: d.ow, f: d.dir || (m.players[d.ow] ? m.players[d.ow].facing : 1) })),
+    auras: (m.auras || []).map((a: any) => ({ x: a.x, y: a.y, r: a.r, ow: a.ow })), // 圣光降临光圈（淡金色扩散环）
   };
 }
 
@@ -244,9 +247,11 @@ function viewFromSnap(s: any) {
       fz: p.fz || 0, fzn: p.fzn || 0, en: p.en || 0,
       mg: p.mg || 0,
       fzc: p.fzc || 0, mr: p.mr || 0,
+      sun: p.sun || 0, qst: p.qst || 0,
     })),
     bullets: s.b || [],
     drones: (s.dr || []).map((d: any) => ({ x: d[0], y: d[1], ow: d[2], f: d[3] })),
+    auras: (s.aur || []).map((a: any) => ({ x: a[0], y: a[1], r: a[2], ow: a[3] })),
   };
 }
 
@@ -254,6 +259,10 @@ function lerpView(a: any, b: any, t: number) {
   const out = {
     phase: b.phase, round: b.round, scores: b.scores, cd: b.cd,
     players: [] as any[], bullets: b.bullets, drones: b.drones || [],
+    auras: (b.auras || []).map((ab2: any, i: number) => {
+      const aa = (a.auras || [])[i];
+      return aa ? { x: aa.x + (ab2.x - aa.x) * t, y: aa.y + (ab2.y - aa.y) * t, r: aa.r + (ab2.r - aa.r) * t, ow: ab2.ow } : ab2;
+    }),
   };
   for (let i = 0; i < 2; i++) {
     const pa = a.players[i], pb = b.players[i];
@@ -267,6 +276,7 @@ function lerpView(a: any, b: any, t: number) {
       fz: pb.fz || 0, fzn: pb.fzn || 0, en: pb.en || 0,
       mg: pb.mg || 0,
       fzc: pb.fzc || 0, mr: pb.mr || 0,
+      sun: pb.sun || 0, qst: pb.qst || 0,
     });
   }
   return out;
@@ -389,12 +399,14 @@ function update(dt: number, now: number) {
       const me = myView && myView.players[bi];
       if (w && w.ult && me) {
         qB.style.display = '';
-        if (w.ult.kind === 'nova' || w.ult.kind === 'selfblast' || w.ult.kind === 'spruceQ' || w.ult.kind === 'starmeteor' || w.ult.kind === 'dronstate' || w.ult.kind === 'sweepq') {
+        if (w.ult.minCharges == null) {
+          // 冷却型大招（nova/selfblast/spruceQ/starmeteor/dronstate/sweepq/bigshot）：显示冷却倒计时
           const cd = Math.max(0, me.qd || 0);
           const ready = cd <= 0.05;
           qB.textContent = ready ? 'Q 就绪' : 'Q 冷却 ' + cd.toFixed(1) + 's';
           qB.style.color = ready ? '#ff8a9a' : '#5a6678';
         } else {
+          // 充能型大招（狙击毁灭狙击）：显示充能层数
           const ready = me.qc >= w.ult.minCharges;
           qB.textContent = ready ? 'Q 就绪 ' + me.qc : 'Q 充能 ' + me.qc + '/' + w.ult.minCharges;
           qB.style.color = ready ? '#ff8a9a' : '#5a6678';
@@ -506,6 +518,20 @@ function updateHud() {
   if (s2) s2.style.width = Math.max(0, Math.min(100, m.players[1].stam)) + '%';
   if (rs) rs.textContent = `${m.scores[0]} : ${m.scores[1]}`;
   if (rl) rl.textContent = `ROUND ${m.round}`;
+  // 阳光显示（究极太阳神）：P1 左上体力条下方、P2/CPU2 右上体力条下方；阳光>0才显示。
+  // 斗蛐蛐跟随模式只显示跟随角色的阳光，自由移动显示双方
+  const cam = state.renderer ? state.renderer.cricketCam : 'free';
+  const followIdx = state.mode === 'cricket' && cam !== 'free' ? cam : -1; // -1=双方都显示
+  updateSunText($('sun-p1'), followIdx === 1 ? 0 : Math.round(m.players[0].sun || 0));
+  updateSunText($('sun-p2'), followIdx === 0 ? 0 : Math.round(m.players[1].sun || 0));
+}
+
+/** 阳光文本元素更新：阳光>0 显示，否则隐藏 */
+function updateSunText(el: HTMLElement | null, sun: number) {
+  if (!el) return;
+  const show = sun > 0;
+  el.style.display = show ? '' : 'none';
+  if (show) el.textContent = '阳光 ' + sun;
 }
 
 function updateHudFromSnap(s: any) {
@@ -518,6 +544,9 @@ function updateHudFromSnap(s: any) {
   if (s2) s2.style.width = Math.max(0, Math.min(100, s.p[1].sm ?? 100)) + '%';
   if (rs) rs.textContent = `${s.scores[0]} : ${s.scores[1]}`;
   if (rl) rl.textContent = `ROUND ${s.round}`;
+  // 联机：阳光显示（快照字段 sun），双方都显示（联机非斗蛐蛐观战）
+  updateSunText($('sun-p1'), Math.round(s.p[0].sun || 0));
+  updateSunText($('sun-p2'), Math.round(s.p[1].sun || 0));
 }
 
 /* 本地预测已移除：房客渲染完全依赖快照插值（按到达时间平滑过渡） */
@@ -913,8 +942,9 @@ function bootOnce() {
       loadImage('/assets/ref/olive-bullet.png'), loadImage('/assets/ref/olive-big.png'),
       loadImage('/assets/ref/cattail-fly.png'), loadImage('/assets/fx/doom_blast.png'),
       loadImage('/assets/ref/crosshair.png'), loadImage('/assets/ref/accurate_heart.png'),
-    ]).then(([doom, doomBig, cherry, pea, spruce, star, meteor, dummy, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart]) => {
-      Object.assign(assets, { doom, doomBig, cherry, pea, spruce, star, meteor, dummy, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart });
+      loadImage('/assets/ref/sunbullet.png'), loadImage('/assets/ref/sunmeteor.png'),
+    ]).then(([doom, doomBig, cherry, pea, spruce, star, meteor, dummy, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor]) => {
+      Object.assign(assets, { doom, doomBig, cherry, pea, spruce, star, meteor, dummy, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor });
       if (state.renderer) applyAssets(state.renderer);
       reapplyRoster();
     }).catch((e) => console.error('[boot] 资源加载失败', e)),
@@ -943,6 +973,8 @@ function applyAssets(r: Renderer) {
   if (assets.cactusb) r.setBulletImage(assets.cactusb, 10);
   if (assets.olive) r.setBulletImage(assets.olive, 11);
   if (assets.oliveBig) r.setBulletImage(assets.oliveBig, 12);
+  if (assets.sunBullet) r.setBulletImage(assets.sunBullet, 13);
+  if (assets.sunMeteor) r.setBulletImage(assets.sunMeteor, 14);
   if (assets.drone) r.droneImg = assets.drone;
   if (assets.doomBlast) r.setDoomBlastImage(assets.doomBlast);
   if (assets.lock) r.lockImg = assets.lock;

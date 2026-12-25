@@ -18,6 +18,7 @@ export default function HudScreen(p: Props) {
           <div className="g-name" id="name-p1">YOU</div>
           <div className="g-hpbar"><i id="hp-p1" /></div>
           <div className="g-stambar"><i id="stam-p1" /></div>
+          <div id="sun-p1" className="g-sun" style={{ display: 'none' }}>阳光 0</div>
         </div>
         <div className="g-round-info">
           <div id="round-label">ROUND 1</div>
@@ -27,6 +28,7 @@ export default function HudScreen(p: Props) {
           <div className="g-name" id="name-p2">RIVAL</div>
           <div className="g-hpbar"><i id="hp-p2" /></div>
           <div className="g-stambar"><i id="stam-p2" /></div>
+          <div id="sun-p2" className="g-sun" style={{ display: 'none' }}>阳光 0</div>
         </div>
       </div>
       <div id="dummy-stats" className="g-dummy-stats" style={{ display: 'none' }} />
