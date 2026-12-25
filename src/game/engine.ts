@@ -365,10 +365,18 @@ function update(dt: number, now: number) {
     const my = view && view.players[bi];
     if (ab && ab.ability && my) {
       eB.style.display = '';
-      const en = Math.round(my.en || 0);
-      const base = my.e > 0 ? 'E ' + my.e.toFixed(1) + 's' : 'E 就绪';
-      eB.textContent = ab.ability.kind === 'heal' ? base + ' · 能量' + en : base;
-      eB.style.color = my.e > 0 ? '#5a6678' : '#ffd27a';
+      if (ab.ability.kind === 'sunmeteorE') {
+        // E天降神光（究极太阳神）：无冷却，徽标显示当前阳光数/150，阳光≥150时亮
+        const sun = Math.round(my.sun || 0);
+        const denom = ab.ability.badgeDenom || 150, readyAt = ab.ability.badgeReadyAt || 150;
+        eB.textContent = 'E 阳光 ' + sun + '/' + denom;
+        eB.style.color = sun >= readyAt ? '#ffd27a' : '#5a6678';
+      } else {
+        const en = Math.round(my.en || 0);
+        const base = my.e > 0 ? 'E ' + my.e.toFixed(1) + 's' : 'E 就绪';
+        eB.textContent = ab.ability.kind === 'heal' ? base + ' · 能量' + en : base;
+        eB.style.color = my.e > 0 ? '#5a6678' : '#ffd27a';
+      }
     } else eB.style.display = 'none';
 
     // 木桩模式：30秒滚动窗口伤害统计

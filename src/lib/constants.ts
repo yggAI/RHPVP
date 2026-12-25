@@ -163,15 +163,16 @@ export const constants = {
     solarcabbage: {
       // 【投手类子弹】：受重力，出膛时按初速度解算击中鼠标位置的抛物线（两解取与水平夹角小的），遇地面消失
       type: 'lob', count: 5, dmg: 300, cooldown: 2, interval: 0.15, bullet: 'cabbage', speedMul: 1.75, lob: true,
-      // 阳光系统：每3秒自动获得25阳光；子弹击中敌人获得20阳光；E消耗200；特殊状态期间获取翻倍
-      sun: { autoGain: 25, autoInterval: 3, hitGain: 20, costE: 200, stateMul: 2 },
+      // 阳光系统：每3秒自动获得25阳光；子弹击中敌人获得20阳光；E消耗150；特殊状态期间获取翻倍
+      sun: { autoGain: 25, autoInterval: 3, hitGain: 20, costE: 150, stateMul: 2 },
       ai: { prefDist: 380, prefRange: 120 },
-      // E天降神光：无冷却，消耗200阳光，向鼠标位置砸下600px流星（正上方坠下，速度200%弹速），落地对200px内敌人1500伤害
-      ability: { kind: 'sunmeteorE', cost: 200, bullet: 'sunmeteor', size: 600, fallSpeedMul: 2, blastR: 200, blastDmg: 1500 },
-      // Q圣光降临：20秒冷却，自身半径300px内随机砸下3发同E的流星，进入8秒特殊状态：
-      // 阳光获取翻倍；每0.75秒在自身处扩散淡金色光圈（扩散速度75%弹速，最大半径1000），
+      // E天降神光：无冷却，消耗150阳光，向鼠标位置砸下600px流星（正上方坠下，速度200%弹速），落地对200px内敌人1500伤害；
+      // E徽标显示当前阳光数/badgeDenom(150)，阳光>badgeReadyAt(150)时亮
+      ability: { kind: 'sunmeteorE', cost: 150, badgeDenom: 150, badgeReadyAt: 150, bullet: 'sunmeteor', size: 600, fallSpeedMul: 2, blastR: 200, blastDmg: 1500 },
+      // Q圣光降临：20秒冷却，自身半径300px内随机砸下5发同E的流星，进入8秒特殊状态：
+      // 阳光获取翻倍；每0.75秒在自身处扩散淡金色光圈（扩散速度50%弹速，最大半径1000），
       // 敌人碰到光圈每帧受50伤害、自己获得5阳光（特殊状态翻倍为10）；光圈碰到敌人不消失，扩至最大后消散
-      ult: { kind: 'sunstate', cooldown: 20, startCd: 20, meteors: 3, meteorSpread: 300, stateDur: 8, auraEvery: 0.75, auraSpeedMul: 0.75, auraMax: 1000, auraDmg: 50, auraSunGain: 5, auraWidth: 12 },
+      ult: { kind: 'sunstate', cooldown: 20, startCd: 20, meteors: 5, meteorSpread: 300, stateDur: 8, auraEvery: 0.75, auraSpeedMul: 0.5, auraMax: 1000, auraDmg: 50, auraSunGain: 5, auraWidth: 12, bullet: 'sunmeteor' },
     },
   },
 

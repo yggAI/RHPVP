@@ -257,17 +257,17 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   for (let t = 0; t < 40; t++) stepMatch(m, [{ mx: foe.x, my: foe.y - 31.5 }, {}]);
   ok(me.sun >= sunBefore + 20, `子弹击中敌人获得20阳光（+${me.sun - sunBefore}）`);
   ok(MAX_HP - foe.hp >= 300, `投手弹命中造成300伤害（${MAX_HP - foe.hp}）`);
-  // E：阳光不足200无效；白盒置满200后消耗施放，流星落鼠标位置
+  // E：阳光不足150无效；白盒置满后消耗施放，流星落鼠标位置
   const m2 = createMatch(112, [CHARACTERS[SOLAR].weapon, { type: 'none' }]);
   for (let t = 0; t < 200; t++) stepMatch(m2, [{}, {}]); // 进入fight阶段
   const me2 = m2.players[0];
   stepMatch(m2, [{ ability: true, mx: me2.x + 500, my: me2.y - 34.75 }, {}]);
-  ok(me2.sun === 25 && !m2.bullets.some(b => b.meteor), `阳光不足200时E无效不消耗（阳光${me2.sun}）`);
+  ok(me2.sun === 25 && !m2.bullets.some(b => b.meteor), `阳光不足150时E无效不消耗（阳光${me2.sun}）`);
   me2.sun = 260;
   stepMatch(m2, [{}, {}]); // 松开E（重置按键边沿）
   stepMatch(m2, [{ ability: true, mx: me2.x + 500, my: me2.y - 34.75 }, {}]);
   const met = m2.bullets.find(b => b.meteor && b.owner === 0);
-  ok(me2.sun === 60 && !!met, `E消耗200阳光释放（剩${me2.sun}）`);
+  ok(me2.sun === 110 && !!met, `E消耗150阳光释放（剩${me2.sun}）`);
   ok(!!met && met.sz === 600 && Math.abs(met.vy - 980 * 2) < 2 && met.blastR === 200 && met.blastDmg === 1500, `流星600px/坠速200%弹速/爆炸半径200/伤害1500`);
   ok(!!met && Math.abs(met.x - (me2.x + 500)) < 1 && met.y < me2.y - 800, `流星从鼠标位置正上方砸下`);
   // 流星落地爆炸：敌人在落点200内 → 1500伤害
@@ -277,14 +277,15 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   for (let t = 0; t < 60 && m2.bullets.some(b => b.meteor && b.owner === 0); t++) stepMatch(m2, [{}, {}]);
   ok(hpB - foe2.hp === 1500, `流星落地对200内敌人1500伤害（实际${hpB - foe2.hp}）`);
   ok(!m2.bullets.some(b => b.bt === SUNMETEOR_BT || (b.owner === 0 && b.bt === CABBAGE_BT && b.meteor)), '爆炸后无散射子弹（与杨桃流星不同）');
-  // Q：开局冷却20秒；白盒清冷却后施放：3发流星落点在自身300内 + 特殊状态8秒 + 光圈
+  // Q：开局冷却20秒；白盒清冷却后施放：5发流星落点在自身300内 + 特殊状态8秒 + 光圈
   for (let t = 0; t < 60 * 21 && me2.qCd > 0; t++) stepMatch(m2, [{}, {}]);
   ok(me2.qCd <= 0, 'Q冷却20秒到期');
   me2.sun = 0;
   stepMatch(m2, [{ q: true, mx: me2.x + 600, my: me2.y - 34.75 }, {}]);
   const qMets = m2.bullets.filter(b => b.meteor && b.owner === 0);
-  ok(qMets.length === 3, `Q砸下3发流星（实际${qMets.length}）`);
+  ok(qMets.length === 5, `Q砸下5发流星（实际${qMets.length}）`);
   ok(qMets.every(b => Math.hypot(b.x - me2.x, (b.landY) - (me2.y - 34.75)) <= 300 + 1), `流星落点都在自身半径300内`);
+  ok(qMets.every(b => b.bt === SUNMETEOR_BT && b.sz === 600), `Q流星贴图为图三太阳神流星（bt=14，非樱桃弹）`);
   ok(me2.qStateT > 7.9, `进入8秒特殊状态（剩余${me2.qStateT.toFixed(2)}）`);
   ok(m2.auras.length === 1, `施放瞬间扩散第一圈光圈（当前${m2.auras.length}圈）`);
   // 特殊状态阳光翻倍：把敌人移出光圈最大半径（1000）避免光圈命中干扰，3秒自动50（而非25）
@@ -298,11 +299,11 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   }
   ok(me2.sun - sB === 50, `特殊状态自动阳光翻倍（3秒+${me2.sun - sB}）`);
   ok(auraSpawned === 4, `每0.75秒扩散一圈（3秒新生成${auraSpawned}圈+首圈共5圈）`);
-  // 光圈扩散速度75%弹速、最大1000后消散；碰敌人每帧50伤害+5阳光（翻倍10）
+  // 光圈扩散速度50%弹速、最大1000后消散；碰敌人每帧50伤害+5阳光（翻倍10）
   const ring = m2.auras[0];
   const rBefore = ring.r;
   stepMatch(m2, [{}, {}]);
-  ok(Math.abs(ring.r - rBefore - 980 * 0.75 * (1 / 60)) < 1, `光圈扩散速度75%弹速（735/s）`);
+  ok(Math.abs(ring.r - rBefore - 980 * 0.5 * (1 / 60)) < 1, `光圈扩散速度50%弹速（490/s）`);
   foe2.x = ring.x + ring.r + 10; foe2.y = ring.y + 34.75; foe2.hp = MAX_HP; // 敌人贴光圈边缘
   const sB2 = me2.sun, hpB2 = foe2.hp;
   for (let t = 0; t < 10; t++) {
