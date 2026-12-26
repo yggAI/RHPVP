@@ -6,6 +6,7 @@ const G = constants.game;
 import { CharacterSprite } from './sprite.ts';
 
 // 玩家视野固定为原地图尺寸（世界单位），相机在 4 倍地图内取景
+const MAX_HP_R = constants.game.maxHp; // 大混战头顶血条用最大血量
 const VIEW_W = U.viewW;
 const VIEW_H = U.viewH;
 
@@ -16,6 +17,7 @@ export interface ViewPlayer {
   ds: number; fz: number; fzn: number; en: number; mg: number; fzc: number; mr: number;
   dummy?: boolean;
   sun?: number; qst?: number; // 阳光/太阳神Q特殊状态剩余秒数
+  sm?: number; // 体力（大混战头顶体力条）
 }
 
 export interface View {
@@ -285,6 +287,34 @@ export class Renderer {
       if (p.inv > 0 && !spr._flashed) { spr.hit(); spr._flashed = true; }
       if (p.inv <= 0) spr._flashed = false;
       spr.draw(ctx, p.x, p.y, p.f || 1);
+      // 大混战头顶血量条/体力条：宽200px（HUD条等比缩小），显示在植物上方；死亡不显示
+      if (this.melee && !p.d) {
+        const bw = 200, bh = 11, sh = 5, bx = p.x - bw / 2, by = p.y - 112;
+        // 血量条
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        roundRect(ctx, bx - 1, by - 1, bw + 2, bh + 2, 5);
+        ctx.fill();
+        const hpPct = Math.max(0, Math.min(1, (p.hp || 0) / MAX_HP_R));
+        if (hpPct > 0) {
+          const hg = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+          hg.addColorStop(0, '#ff5566'); hg.addColorStop(1, '#d3273b');
+          ctx.fillStyle = hg;
+          roundRect(ctx, bx, by, Math.max(4, bw * hpPct), bh, 4);
+          ctx.fill();
+        }
+        // 体力条
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        roundRect(ctx, bx - 1, by + bh + 2, bw + 2, sh + 2, 3);
+        ctx.fill();
+        const stPct = Math.max(0, Math.min(1, (p.sm || 0) / 100));
+        if (stPct > 0) {
+          const sg = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+          sg.addColorStop(0, '#ffd27a'); sg.addColorStop(1, '#ff9a3c');
+          ctx.fillStyle = sg;
+          roundRect(ctx, bx, by + bh + 2, Math.max(3, bw * stPct), sh, 3);
+          ctx.fill();
+        }
+      }
       // 冻结值视觉（究极杉叶）：完全冰冻=冰蓝覆盖+冰晶；仅减速=环形冰霜指示
       if ((p.fzn || 0) > 0) {
         ctx.save();

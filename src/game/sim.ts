@@ -75,11 +75,20 @@ export function nearestFoeIndex(m: Match, i: number) {
   if (!me) return i === 0 ? 1 : 0;
   let best = -1, bd = Infinity;
   for (const p of m.players) {
-    if (p.i === i || p.dead) continue;
+    if (p.i === i || p.dead || (!p.dummy && p.hp <= 0)) continue;
     const d = Math.hypot(p.x - me.x, p.y - me.y);
     if (d < bd) { bd = d; best = p.i; }
   }
   return best;
+}
+
+/** CPU 瞄准目标索引：优先取 AI 索敌目标（与普攻瞄准一致），无效时回退最近敌人 */
+function aimFoeIndex(m: Match, p: Player) {
+  const t = p.aiTarget;
+  const tp = t != null ? m.players[t] : null;
+  if (tp && tp.i !== p.i && !tp.dead && tp.hp > 0) return t;
+  const idx = nearestFoeIndex(m, p.i);
+  return idx >= 0 ? idx : (p.i === 0 ? 1 : 0);
 }
 
 // 运动学常量（本地预测已移除，仅供 sim 内部与外部参考使用）
@@ -789,7 +798,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         p.lockAnim -= DT;
         if (p.lockAnim <= 0) {
           p.lockAnim = 0;
-          const foe = m.players[nearestFoeIndex(m, p.i)] || m.players[1 - p.i];
+          const foe = m.players[aimFoeIndex(m, p)] || m.players[1 - p.i];
           if (foe && !foe.dead) {
             dealDamage(m, foe, ab.dmg || G.lock.dmg); // 应用受伤减免
             cattailHit(m, p);
@@ -972,7 +981,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.qBuf = 0;
         p.qCd = ult.cooldown || CH.ultimatespruce.ult.cooldown;
-        const foe = m.players[nearestFoeIndex(m, p.i)] || m.players[1 - p.i];
+        const foe = m.players[aimFoeIndex(m, p)] || m.players[1 - p.i];
         const sx = p.x, sy = p.y - RING_R;
         let vx = p.facing * BULLET_SPEED, vy = 0;
         if (foe && !foe.dead) {
@@ -1058,7 +1067,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       }
     } else if (p.qBuf > 0 && ult && p.qCharges >= ult.minCharges && p.qLockT <= 0 && p.qLockAnim <= 0 && !frozen) { // 完全冰冻中不能攻击
       p.qBuf = 0;
-      const foe = m.players[nearestFoeIndex(m, p.i)] || m.players[1 - p.i];
+      const foe = m.players[aimFoeIndex(m, p)] || m.players[1 - p.i];
       if (foe && !foe.dead) {
         p.qDmg = p.qCharges * ult.dmgPerCharge + ult.offset; // 充能层数*3500-1000
         p.qCharges = 0;
@@ -1092,7 +1101,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       p.qLockAnim -= DT;
       if (p.qLockAnim <= 0) {
         p.qLockAnim = 0;
-        const foe = m.players[nearestFoeIndex(m, p.i)] || m.players[1 - p.i];
+        const foe = m.players[aimFoeIndex(m, p)] || m.players[1 - p.i];
         if (foe && !foe.dead && p.qDmg > 0) {
           dealDamage(m, foe, p.qDmg); // 应用受伤减免
           cattailHit(m, p);
@@ -1496,7 +1505,14 @@ function starMeteorBlast(m: Match, x: number, y: number, owner: number, b: Bulle
 function checkRoundEnd(m: Match) {
   if (m.phase !== 'fight') return;
   if (m.melee) {
-    // 大混战：剩1名存活CPU即获胜（单局定胜负，无回合）
+    // 大混战：血量归零的CPU立即标记死亡（倒地+KO特效），剩1名存活即获胜（单局定胜负）
+    for (const p of m.players) {
+      if (!p.dead && !p.dummy && p.hp <= 0) {
+        p.dead = true;
+        const w = m.players[m.winner >= 0 ? m.winner : 0];
+        m.fx.push({ t: 'ko', x: p.x, y: p.y, dir: w ? Math.sign(w.x - p.x) || 1 : 1 });
+      }
+    }
     const alive = m.players.filter((p) => !p.dead && p.hp > 0);
     if (alive.length <= 1) {
       const w = alive[0];

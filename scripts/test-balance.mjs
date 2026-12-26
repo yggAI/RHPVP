@@ -332,10 +332,12 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
     stepMatch(m, m.players.map((p) => aiInput(m, p)));
   }
   ok(m.players.some((p, i) => p.hp < hp0[i]) || m.players.some((p) => p.dead), `混战发生伤害（20秒内）`);
-  // FFA判定：杀死两人后 matchEnd，winner=幸存者
-  for (const i of [0, 1]) { m.players[i].hp = 0; m.players[i].dead = true; }
+  // FFA判定：血量归零自动标记死亡（KO特效），剩1人 matchEnd，winner=幸存者
+  for (const i of [0, 1]) m.players[i].hp = 0;
+  ok(m.players[0].dead === false && m.players[1].dead === false, `血量归零尚未标记死亡（等待回合检查）`);
   m.phase = 'fight';
   stepMatch(m, m.players.map((p) => aiInput(m, p)));
+  ok(m.players[0].dead === true && m.players[1].dead === true, `血量归零后自动标记死亡`);
   ok(m.phase === 'matchEnd' && m.winner === 2, `剩1人即结束（phase=${m.phase}，winner=${m.winner}）`);
   // 恢复标准地图：创建双人对局后 ARENA 回到标准值
   const m2 = createMatch(121, [CHARACTERS[1].weapon, { type: 'none' }]);

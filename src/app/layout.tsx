@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import GameToast from "@/components/game/GameToast";
-import VerBadge from "@/components/game/VerBadge";
 
 export const metadata: Metadata = {
   title: "究极植物 PVP · 2D 平台对战",
@@ -27,7 +26,6 @@ export default function RootLayout({
       <body className="antialiased">
         {children}
         <GameToast />
-        <VerBadge />
       </body>
     </html>
   );

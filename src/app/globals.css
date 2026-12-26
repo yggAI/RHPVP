@@ -177,20 +177,20 @@ html, body {
 #joy-move { left: 64px; }
 .joy-knob { position: absolute; left: 50%; top: 50%; width: 44%; height: 44%; margin: -22% 0 0 -22%; border-radius: 50%; background: rgba(255, 255, 255, 0.35); border: 2px solid rgba(255, 255, 255, 0.5); }
 .pad-btn {
-  position: absolute; width: 288px; height: 288px; border-radius: 50%;
+  position: absolute; width: 86px; height: 86px; border-radius: 50%;
   background: rgba(255, 255, 255, 0.1); border: 2px solid rgba(255, 255, 255, 0.32);
-  color: #fff; font-size: 56px; font-weight: 700;
+  color: #fff; font-size: 17px; font-weight: 700;
   display: flex; align-items: center; justify-content: center;
   pointer-events: auto; touch-action: none;
 }
-/* 操作2（默认布局）：按钮在右侧（尺寸为最初按钮的150%，位置同步重排避免重叠） */
-#tb-e { right: 64px; bottom: 40px; }
-#tb-q { right: 388px; bottom: 130px; }
-#tb-dodge { width: 256px; height: 256px; font-size: 48px; border-color: rgba(255, 210, 122, .45); right: 96px; bottom: 480px; }
+/* 操作2（默认布局）：按钮在右侧（当前尺寸的30%，位置紧凑重排） */
+#tb-e { right: 64px; bottom: 54px; }
+#tb-q { right: 180px; bottom: 150px; }
+#tb-dodge { width: 77px; height: 77px; font-size: 14px; border-color: rgba(255, 210, 122, .45); right: 88px; bottom: 280px; }
 /* 操作1：按钮移到左侧（围绕移动摇杆） */
-#touch-ui[data-mode='mobile'] #tb-e { right: auto; left: 236px; bottom: 40px; }
-#touch-ui[data-mode='mobile'] #tb-q { right: auto; left: 560px; bottom: 120px; }
-#touch-ui[data-mode='mobile'] #tb-dodge { right: auto; left: 64px; bottom: 420px; }
+#touch-ui[data-mode='mobile'] #tb-e { right: auto; left: 236px; bottom: 54px; }
+#touch-ui[data-mode='mobile'] #tb-q { right: auto; left: 344px; bottom: 150px; }
+#touch-ui[data-mode='mobile'] #tb-dodge { right: auto; left: 64px; bottom: 280px; }
 .pad-btn.on { background: rgba(255, 210, 122, 0.35); border-color: var(--gold); }
 
 /* Toast */

@@ -24,16 +24,17 @@ export default function MeleePage() {
   const done = chars.length === count && diffs.length === count;
   const idx = chars.length + diffs.length; // 已完成的小步数
 
-  const start = () => {
-    router.push(`/play?mode=melee&count=${count}&chars=${chars.join(',')}&diffs=${diffs.join(',')}`);
-  };
-
   const pickChar = (ci: number) => {
     setChars((c) => [...c, ci]);
     setPickPhase('diff');
   };
   const pickDiff = (d: string) => {
-    setDiffs((ds) => [...ds, d]);
+    const ds = [...diffs, d];
+    setDiffs(ds);
+    if (ds.length === count) {
+      // 选完全部CPU难度与植物：直接开始大混战
+      router.push(`/play?mode=melee&count=${count}&chars=${chars.join(',')}&diffs=${ds.join(',')}`);
+    }
     setPickPhase('char');
   };
   const back = () => {
@@ -92,11 +93,6 @@ export default function MeleePage() {
                     {DIFFS.map(([label, diff]) => (
                       <button key={diff} className="g-char-tab" onClick={() => pickDiff(diff)}>{label}</button>
                     ))}
-                  </div>
-                )}
-                {done && (
-                  <div className="g-menu-actions">
-                    <button className="g-btn" onClick={start}>开始大混战</button>
                   </div>
                 )}
                 <div className="g-menu-actions">

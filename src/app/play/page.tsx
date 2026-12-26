@@ -18,6 +18,7 @@ import LobbyScreen from '@/components/game/LobbyScreen';
 import HudScreen from '@/components/game/HudScreen';
 import ResultScreen from '@/components/game/ResultScreen';
 import CamCtrl from '@/components/game/CamCtrl';
+import MeleeCamCtrl from '@/components/game/MeleeCamCtrl';
 import TouchControls from '@/components/game/TouchControls';
 
 function PlayInner() {
@@ -104,8 +105,15 @@ function PlayInner() {
 
         <ResultScreen
           visible={phase === 'result'}
+          showRematch={sp.get('mode') !== 'melee'}
           onRematch={() => apiRef.current?.rematch()}
           onMenu={() => apiRef.current?.cleanupToMenu()}
+        />
+
+        <MeleeCamCtrl
+          visible={sp.get('mode') === 'melee' && phase === 'hud'}
+          cam={cam}
+          onCam={handleCam}
         />
 
         <TouchControls />

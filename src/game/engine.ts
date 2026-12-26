@@ -222,6 +222,7 @@ const state: any = {
   fxAccum: [] as any[],
   cricketCfg: null as CricketCfg | null,
   meleeCfg: null as MeleeCfg | null,
+  meleePrevLeft: false, meleePrevRight: false, // 大混战A/D切换跟随的边沿检测
   pendingCpuChar: null as number | null,
 };
 
@@ -251,6 +252,7 @@ function viewFromMatch(m: Match) {
       fzc: Math.round(p.fzCrit || 0), mr: Math.round(p.magR || 0),
       sun: Math.round(p.sun || 0), // 阳光（体力条下方显示，>0才显示）
       qst: Math.round((p.qStateT || 0) * 10) / 10, // 太阳神Q特殊状态剩余秒数
+      sm: Math.max(0, Math.min(100, p.stam || 0)), // 体力（大混战头顶体力条）
     })),
     bullets: m.bullets.map((b: any) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt, Math.round(b.sz || 0)]),
     drones: (m.drones || []).map((d: any) => ({ x: d.x, y: d.y, ow: d.ow, f: d.dir || (m.players[d.ow] ? m.players[d.ow].facing : 1) })),
@@ -273,6 +275,7 @@ function viewFromSnap(s: any) {
       mg: p.mg || 0,
       fzc: p.fzc || 0, mr: p.mr || 0,
       sun: p.sun || 0, qst: p.qst || 0,
+      sm: p.sm || 0,
     })),
     bullets: s.b || [],
     drones: (s.dr || []).map((d: any) => ({ x: d[0], y: d[1], ow: d[2], f: d[3] })),
@@ -302,6 +305,7 @@ function lerpView(a: any, b: any, t: number) {
       mg: pb.mg || 0,
       fzc: pb.fzc || 0, mr: pb.mr || 0,
       sun: pb.sun || 0, qst: pb.qst || 0,
+      sm: pb.sm || 0,
     });
   }
   return out;
@@ -526,16 +530,21 @@ function update(dt: number, now: number) {
     }
     state.acc = Math.min(state.acc, DT);
   } else if (state.mode === 'melee') {
-    // 大混战：自由相机WASD平移；全部CPU按各自难度AI混战（索敌最近的敌人）
-    if (state.renderer!.cricketCam === 'free') {
-      const inp = input.get();
+    // 大混战：跟随模式A/D边沿切换CPUn∓1（循环）；自由模式WASD平移（与斗蛐蛐自由移动相同）
+    const r = state.renderer!;
+    const inp0 = input.get();
+    if (r.cricketCam !== 'free') {
+      if (inp0.right && !state.meleePrevRight) r.cricketCam = ((r.cricketCam as number) + 1) % m.players.length;
+      if (inp0.left && !state.meleePrevLeft) r.cricketCam = ((r.cricketCam as number) - 1 + m.players.length) % m.players.length;
+    } else {
       const sp = 560 * dt;
-      const r = state.renderer!;
-      if (inp.left) r.camX -= sp;
-      if (inp.right) r.camX += sp;
-      if (inp.jump) r.camY -= sp;
-      if (inp.down) r.camY += sp;
+      if (inp0.left) r.camX -= sp;
+      if (inp0.right) r.camX += sp;
+      if (inp0.jump) r.camY -= sp;
+      if (inp0.down) r.camY += sp;
     }
+    state.meleePrevLeft = !!inp0.left;
+    state.meleePrevRight = !!inp0.right;
     state.acc += dt;
     let steps = 0;
     while (state.acc >= DT && steps < 15) {
@@ -726,7 +735,7 @@ function showResult(won: boolean) {
 /** 当前花名册意图：applyRoster 最近一次请求。资源加载完成时按此重放，
  * 避免加载回调把对局中的 CPU 槽位覆盖回待机角色（贴图与角色不符的根源）。
  */
-let rosterIntent: { h: number; hs: number; g: number; gs: number } | null = null;
+let rosterIntent: { h: number; hs: number; g: number; gs: number; melee?: Array<{ char: number; skin: number }> } | null = null;
 
 function applyRoster(hostChar: number, hostSkin: number, guestChar: number, guestSkin: number) {
   rosterIntent = { h: hostChar, hs: hostSkin, g: guestChar, gs: guestSkin };
@@ -736,8 +745,24 @@ function applyRoster(hostChar: number, hostSkin: number, guestChar: number, gues
   state.sprites = [new CharacterSprite(a.skin.img), b && b.skin.img ? new CharacterSprite(b.skin.img) : null];
 }
 
+/** 大混战花名册：为N个CPU各建精灵（皮肤随机）；贴图未就绪时记录意图等重放 */
+function applyMeleeRoster(list: Array<{ char: number }>) {
+  const picks = list.map(({ char }) => ({
+    char,
+    skin: Math.floor(Math.random() * CHARACTERS[char].skins.length),
+  }));
+  rosterIntent = { h: picks[0].char, hs: picks[0].skin, g: -1, gs: -1, melee: picks };
+  const ready = picks.every(({ char, skin }) => CHARACTERS[char].skins[skin].img);
+  if (!ready) return; // 等资源加载完成后 reapplyRoster 重放
+  state.sprites = picks.map(({ char, skin }) => new CharacterSprite(CHARACTERS[char].skins[skin].img!));
+}
+
 /** 按最近意图重放花名册（无意图时用选角待机组合） */
 function reapplyRoster() {
+  if (rosterIntent && rosterIntent.melee) {
+    applyMeleeRoster(rosterIntent.melee);
+    return;
+  }
   if (rosterIntent) applyRoster(rosterIntent.h, rosterIntent.hs, rosterIntent.g, rosterIntent.gs);
   else applyRoster(selection.char, selection.skin, selection.char === 0 ? 1 : 0, 0);
 }
@@ -768,6 +793,7 @@ function startGame(hostChar: number, hostSkin: number, guestChar: number, guestS
   state.snaps = [];
   state.renderer!.camInit = false;
   state.renderer!.cricketCam = 0;
+  state.renderer!.melee = false; // 清理大混战头顶血条开关
   const cc = $('cam-ctrl');
   if (cc) cc.style.display = state.mode === 'cricket' ? 'flex' : 'none';
   show('hud');
@@ -786,11 +812,13 @@ function startMelee() {
   state.acc = 0;
   state.snaps = [];
   state.match.cpuDiffs = cfg.list.map(({ diff }) => resolveDiff(diff));
+  applyMeleeRoster(cfg.list); // N个CPU贴图（修复大混战植物无贴图/贴图错误）
   const r = state.renderer!;
   r.camInit = false;
-  r.cricket = true;      // 启用自由相机（WASD平移+滚轮缩放）
-  r.cricketCam = 'free'; // 大混战默认自由观战
+  r.cricket = true;      // 启用观战相机（跟随/WASD平移+滚轮缩放）
+  r.cricketCam = 0;      // 大混战开局跟随CPU1（A/D切换跟随）
   r.freeZoom = 1;
+  r.melee = true;        // 头顶血条/体力条绘制开关
   const rb = $('room-badge'), pb = $('ping-badge');
   if (rb) rb.textContent = `MELEE ×${cfg.count}`;
   if (pb) pb.textContent = '-- ms';
