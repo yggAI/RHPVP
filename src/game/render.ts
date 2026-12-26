@@ -18,6 +18,7 @@ export interface ViewPlayer {
   dummy?: boolean;
   sun?: number; qst?: number; // 阳光/太阳神Q特殊状态剩余秒数
   sm?: number; // 体力（大混战头顶体力条）
+  lt?: number; qt?: number; // 锁定准心目标索引（大混战多目标）
 }
 
 export interface View {
@@ -346,16 +347,17 @@ export class Renderer {
 
     // 狙击锁定准心：画在目标植物身上，持续旋转；追踪1秒后放大再缩小消失
     // （lockSpin/spruceSpin 自增统一在 update() 中，主循环每帧调用）
-    for (let i = 0; i < 2; i++) {
-      const c = state.players[i];
+    for (const c of state.players) {
       if (!c) continue;
       const lk = c.lk || 0, la = c.la || 0;
       const qk = c.qk || 0, qa = c.qa || 0;
       if (lk <= 0 && la <= 0 && qk <= 0 && qa <= 0) continue;
-      const t = state.players[1 - i];
-      if (!t || t.d) continue;
-      if (lk > 0 || la > 0) this.drawLock(ctx, t.x, t.y - 34.75, lk, la, false);
-      if (qk > 0 || qa > 0) this.drawHeartLock(ctx, t.x, t.y - 34.75, qk, qa);
+      // 目标用玩家记录的锁定目标索引（大混战多目标；双人等价唯一对手）
+      const ti = c.lt != null && c.lt >= 0 ? c.lt : -1;
+      const t2 = ti >= 0 ? state.players[ti] : null;
+      if (!t2 || t2.d) continue;
+      if (lk > 0 || la > 0) this.drawLock(ctx, t2.x, t2.y - 34.75, lk, la, false);
+      if (qk > 0 || qa > 0) this.drawHeartLock(ctx, t2.x, t2.y - 34.75, qk, qa);
     }
 
     // bullets

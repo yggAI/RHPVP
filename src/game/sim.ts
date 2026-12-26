@@ -29,7 +29,10 @@ const BASE_ARENA = { ...G.arena };
 const BASE_PLATFORMS: Platform[] = (G.platforms as unknown as Platform[]).map((p) => ({ ...p }));
 let meleeArenaActive = false;
 
-/** 大混战地图：宽高与地面放大3倍；平台 = 标准平台横向铺3段 + 段间衔接处加密平台 */
+/** 大混战地图：宽高与地面放大3倍；平台为固定的对称网格布局（每局相同），
+ * 层高按跳跃高度设计保证每一个平台都能从地面逐层跳达。
+ * 跳跃高度 H = JUMP_V²/(2·gravity) = 1000²/3600 ≈ 277.8px；层高225（≤H的82%）垂直可达；
+ * 跳上225高平台的滞空水平位移 ≈ 262.5×0.798 ≈ 209px，相邻层同组水平错位≤160（≤209+半宽）可达。 */
 function buildMeleeArena() {
   const M = constants.melee;
   ARENA.w = BASE_ARENA.w * M.arenaMul;
@@ -38,27 +41,23 @@ function buildMeleeArena() {
   const list: Platform[] = [];
   const segW = BASE_ARENA.w;
   for (let s = 0; s < M.arenaMul; s++) {
-    const ox = s * segW;
-    let idx = 0;
-    for (const p of BASE_PLATFORMS) {
-      if (p.solid) {
-        list.push({ x: ox, y: ARENA.ground, w: segW, h: p.h, solid: true }); // 地面每段按新地面高度
-        continue;
-      }
-      // 平台x/y随3倍地图等比放大；y加段间错位+确定性伪随机抖动（±110），避免同一高度堆成一堆
-      const jit = ((s * 97 + idx * 53) % 221) - 110;
-      list.push({ x: p.x + ox + ((idx % 2) * 60 - 30), y: p.y * M.arenaMul + jit + s * 45, w: p.w * M.arenaMul, h: p.h, solid: p.solid });
-      idx++;
-    }
+    list.push({ x: s * segW, y: ARENA.ground, w: segW, h: BASE_PLATFORMS[0].h, solid: true }); // 地面3段
   }
-  // 段与段衔接处加密平台：接缝附近上下铺高低错落的新平台（覆盖纵向空旷区）
-  const rngRows = M.extraPlatformRows;
-  for (let s = 1; s < M.arenaMul; s++) {
-    const cx = s * segW;
-    for (let r = 0; r < rngRows * 2; r++) {
-      const y = ARENA.ground * (0.35 + r * 0.11);
-      list.push({ x: cx - 420 + (r % 2) * 260, y, w: 420, h: 24, solid: false });
-      list.push({ x: cx + 60 - (r % 2) * 200, y: y + 140, w: 380, h: 24, solid: false });
+  // 固定分布平台网格：左右对称（以中线镜像）、每局完全相同（纯确定性，无随机）、逐层跳跃可达。
+  // 跳跃校准：跳高 H=jumpV²/(2·gravity)=277.8px；跳上+225px平台时的水平位移≈209px（层间同组错位≤160，重叠充分）。
+  const STEP = M.layerStep;   // 层高225
+  const LAYERS = M.layers;    // 21层（顶层435，不出顶）
+  const PW = M.platW;         // 平台宽420
+  const margin = M.margin;    // 500：边缘组中心离墙
+  const spacing = M.spacing;  // 800：半场组间距
+  const groups = M.groupsPerHalf; // 6组/半场
+  for (let L = 1; L <= LAYERS; L++) {
+    const y = ARENA.ground - L * STEP;
+    for (let i = 0; i < groups; i++) {
+      const cx = margin + i * spacing;                        // 左半组基线
+      const j = Math.round(Math.sin(i * 1.9 + L * 1.3) * 80); // 确定性抖动（±80）
+      list.push({ x: cx + j - PW / 2, y, w: PW, h: 24, solid: false });             // 左半
+      list.push({ x: ARENA.w - (cx + j) - PW / 2, y, w: PW, h: 24, solid: false }); // 右半（镜像）
     }
   }
   PLATFORMS.length = 0;
@@ -217,6 +216,8 @@ function makePlayer(i: number): Player {
     abilityTick: 0,
     lockT: 0,       // 狙击锁定：剩余追踪时间（>0 表示准心追踪中）
     lockAnim: 0,    // 狙击锁定：剩余消失动画时间（放大→缩小→结算伤害）
+    lockTarget: null as number | null,  // 狙击锁定准心跟踪/结算的目标索引（大混战多目标）
+    qLockTarget: null as number | null, // 充能Q心形准心跟踪/结算的目标索引
     qCharges: 0,        // Q大招充能：普攻或E命中+1，Q释放消耗全部
     qCd: 0,             // Q大招冷却（樱桃新星15秒）
     eEmpowered: false,  // 强化E标记：Q新星释放后下一次E为强化E
@@ -796,15 +797,18 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         p.abilityCd = ab.cooldown || CH.sniperpea.ability.cooldown;
         p.lockT = ab.delay || G.lock.delaySec;
         p.lockAnim = 0;
+        p.lockTarget = aimFoeIndex(m, p); // 记录锁定目标（准心与结算一致）
       }
       if (p.lockT > 0) {
         p.lockT -= DT;
+        p.lockTarget = aimFoeIndex(m, p); // 跟踪期间刷新目标（目标死亡自动切最近存活者）
         if (p.lockT <= 0) { p.lockT = 0; p.lockAnim = G.lock.animSec; } // 0.18s放大 + 0.22s缩小
       } else if (p.lockAnim > 0) {
         p.lockAnim -= DT;
         if (p.lockAnim <= 0) {
           p.lockAnim = 0;
-          const foe = m.players[aimFoeIndex(m, p)] || m.players[1 - p.i];
+          const foe = m.players[p.lockTarget != null ? p.lockTarget : aimFoeIndex(m, p)] || m.players[1 - p.i];
+          p.lockTarget = null;
           if (foe && !foe.dead) {
             dealDamage(m, foe, ab.dmg || G.lock.dmg); // 应用受伤减免
             cattailHit(m, p);
@@ -1079,6 +1083,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         p.qCharges = 0;
         p.qLockT = ult.delay || 1; // 准心追踪，动画与强化E一致
         p.qLockAnim = 0;
+        p.qLockTarget = aimFoeIndex(m, p); // 记录锁定目标（准心与结算一致）
       }
     }
     // 究极仙人掌：扫射进行中——冻结不暂停进行中的弹幕，死亡即终止；Q第二波在当前波结束后立即发动
@@ -1102,12 +1107,14 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
     }
     if (p.qLockT > 0) {
       p.qLockT -= DT;
+      p.qLockTarget = aimFoeIndex(m, p); // 跟踪期间刷新目标
       if (p.qLockT <= 0) { p.qLockT = 0; p.qLockAnim = G.lock.animSec; } // 0.18s放大 + 0.22s缩小
     } else if (p.qLockAnim > 0) {
       p.qLockAnim -= DT;
       if (p.qLockAnim <= 0) {
         p.qLockAnim = 0;
-        const foe = m.players[aimFoeIndex(m, p)] || m.players[1 - p.i];
+        const foe = m.players[p.qLockTarget != null ? p.qLockTarget : aimFoeIndex(m, p)] || m.players[1 - p.i];
+        p.qLockTarget = null;
         if (foe && !foe.dead && p.qDmg > 0) {
           dealDamage(m, foe, p.qDmg); // 应用受伤减免
           cattailHit(m, p);
@@ -1560,6 +1567,7 @@ export function snapshot(m: Match) {
       e: Math.round(p.abilityCd * 10) / 10,
       qd: Math.round((p.qCd || 0) * 10) / 10, // Q冷却（樱桃新星）；狙击充能型Q仍走 qc
       lk: Math.round((p.lockT || 0) * 100) / 100, la: Math.round((p.lockAnim || 0) * 100) / 100,
+      lt: p.lockTarget == null ? -1 : p.lockTarget, qt: p.qLockTarget == null ? -1 : p.qLockTarget,
       qk: Math.round((p.qLockT || 0) * 100) / 100, qa: Math.round((p.qLockAnim || 0) * 100) / 100,
       qc: Math.round(p.qCharges || 0),
       ds: Math.round((p.doomState || 0) * 10) / 10, // 毁灭菇特殊状态剩余时间

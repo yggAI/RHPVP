@@ -89,6 +89,24 @@ const input = {
         const R = e.code === 'KeyD' || e.code === 'ArrowRight';
         if (L) this.leftEdge = true;   // 大混战A/D切换跟随的边沿信号
         if (R) this.rightEdge = true;
+        // 大混战跟随模式：按键立即切换跟随CPUn±1（循环，只切存活者）——不依赖帧循环
+        if ((L || R) && !e.repeat) {
+          const g = (window as any).__game;
+          if (g && g.mode === 'melee' && g.match && g.renderer && g.renderer.cricketCam !== 'free') {
+            const players = g.match.players;
+            const aliveIdx = players.filter((pl: any) => !pl.dead && pl.hp > 0).map((pl: any) => pl.i);
+            const cur = g.renderer.cricketCam as number;
+            if (aliveIdx.includes(cur)) {
+              const step = R ? 1 : -1;
+              let n = cur;
+              for (let k = 0; k < players.length; k++) { n = (n + step + players.length) % players.length; if (aliveIdx.includes(n)) break; }
+              if (aliveIdx.includes(n)) {
+                g.renderer.cricketCam = n;
+                this.leftEdge = this.rightEdge = false; // 已消费，避免帧循环二次切换
+              }
+            }
+          }
+        }
         const otherLeft = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
         const otherRight = this.keys.has('KeyD') || this.keys.has('ArrowRight');
         if (L) {
@@ -116,7 +134,7 @@ const input = {
     window.addEventListener('wheel', (e) => {
       const r = (window as any).__game?.renderer;
       if (!r || !r.cricket || r.cricketCam !== 'free') return;
-      const f = e.deltaY < 0 ? 1.1 : 0.9;
+      const f = e.deltaY < 0 ? 0.9 : 1.1; // 反转：下滚放大视野（看更多），上滚缩小视野
       r.freeZoom = Math.max(0.4, Math.min(3, (r.freeZoom || 1) * f));
     }, { passive: true });
     // 移动端点击屏幕瞄准射击：按下确定方向，按住连射并拖动微调，松手停止。
@@ -256,6 +274,7 @@ function viewFromMatch(m: Match) {
       sun: Math.round(p.sun || 0), // 阳光（体力条下方显示，>0才显示）
       qst: Math.round((p.qStateT || 0) * 10) / 10, // 太阳神Q特殊状态剩余秒数
       sm: Math.max(0, Math.min(100, p.stam || 0)), // 体力（大混战头顶体力条）
+      lt: p.lockTarget == null ? -1 : p.lockTarget, qt: p.qLockTarget == null ? -1 : p.qLockTarget, // 锁定准心目标索引（大混战多目标）
     })),
     bullets: m.bullets.map((b: any) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt, Math.round(b.sz || 0)]),
     drones: (m.drones || []).map((d: any) => ({ x: d.x, y: d.y, ow: d.ow, f: d.dir || (m.players[d.ow] ? m.players[d.ow].facing : 1) })),
@@ -279,6 +298,7 @@ function viewFromSnap(s: any) {
       fzc: p.fzc || 0, mr: p.mr || 0,
       sun: p.sun || 0, qst: p.qst || 0,
       sm: p.sm || 0,
+      lt: p.lt == null ? -1 : p.lt, qt: p.qt == null ? -1 : p.qt,
     })),
     bullets: s.b || [],
     drones: (s.dr || []).map((d: any) => ({ x: d[0], y: d[1], ow: d[2], f: d[3] })),
@@ -309,6 +329,7 @@ function lerpView(a: any, b: any, t: number) {
       fzc: pb.fzc || 0, mr: pb.mr || 0,
       sun: pb.sun || 0, qst: pb.qst || 0,
       sm: pb.sm || 0,
+      lt: pb.lt == null ? -1 : pb.lt, qt: pb.qt == null ? -1 : pb.qt,
     });
   }
   return out;
@@ -344,7 +365,8 @@ function startLoop() {
       state.renderer!.update(dt);
       const view = currentView();
       if (view) {
-        state.renderer!.cricket = state.mode === 'cricket'; // 斗蛐蛐观战：镜头可跟随CPU1/CPU2或自由移动
+        // 观战相机标记：斗蛐蛐与大混战都用跟随/自由镜头（每帧覆盖，勿在startMelee单独设置）
+        state.renderer!.cricket = state.mode === 'cricket' || state.mode === 'melee';
         state.renderer!.visionMul = visionMulNow(); // 相机视野倍率随本机角色（狙击豌豆1.3）
         const tu = $('touch-ui');
         const showTouch = controls.mode !== 'pc' && !!state.match; // 移动端操作1/2都显示触控UI
@@ -603,10 +625,12 @@ function updateHud() {
   const h1 = $('hp-p1'), h2 = $('hp-p2'), s1 = $('stam-p1'), s2 = $('stam-p2');
   const rs = $('round-score'), rl = $('round-label');
   if (m.melee) {
-    // 大混战：隐藏左右上角血条/体力条（头顶已有等比血条/体力条）
-    for (const el of [h1, h2, s1, s2]) if (el) el.style.display = 'none';
+    // 大混战：完全隐藏左右上角血条/体力条（含外框空壳）与 YOU/RIVAL 标签（头顶已有等比血条/体力条）
+    const hudEls: Array<HTMLElement | null | undefined> = [h1?.closest('.g-hpbar') as HTMLElement, h2?.closest('.g-hpbar') as HTMLElement, s1?.closest('.g-stambar') as HTMLElement, s2?.closest('.g-stambar') as HTMLElement, $('name-p1'), $('name-p2')];
+    for (const el of hudEls) if (el) el.style.display = 'none';
   } else {
-    for (const el of [h1, h2, s1, s2]) if (el) el.style.display = '';
+    const hudEls: Array<HTMLElement | null | undefined> = [h1?.closest('.g-hpbar') as HTMLElement, h2?.closest('.g-hpbar') as HTMLElement, s1?.closest('.g-stambar') as HTMLElement, s2?.closest('.g-stambar') as HTMLElement, $('name-p1'), $('name-p2')];
+    for (const el of hudEls) if (el) el.style.display = '';
   }
   if (!m.melee) {
     if (h1) h1.style.width = pct(m.players[0].hp);

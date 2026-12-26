@@ -205,7 +205,12 @@ export const constants = {
     arenaMul: 3,          // 地图为当前地图的3倍（宽高与地面同比例）
     minCpus: 3, maxCpus: 20, // 可选CPU数量范围
     spawnGap: 320,        // 随机出生点的最小间距（避免出生重叠）
-    extraPlatformRows: 2, // 在3段标准平台之外额外加密的平台行数
+    layerStep: 225,       // 平台层高（≤跳高277.8px×0.81，保证可跳上）
+    layers: 21,           // 平台层数（顶层435px，不出顶）
+    platW: 420,           // 平台宽度
+    margin: 500,          // 边缘组中心离墙距离
+    spacing: 800,         // 半场组间距（左半6组，右半镜像）
+    groupsPerHalf: 6,     // 每半场每组数（共12组/层）
   },
 
   /* ---------------- 渲染 / 相机 / 引擎 UI ---------------- */

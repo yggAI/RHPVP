@@ -1,5 +1,5 @@
 // 平衡性调整回归测试：樱桃E/Q冷却与强化E、云杉E减Q冷却、狙击AI视野130%、猫尾草僚机0.15s间隔
-import { createMatch, stepMatch, aiInput, DT, BULLET_TYPES, MAX_HP, ARENA, PLATFORMS } from '../src/game/sim.ts';
+import { createMatch, stepMatch, aiInput, DT, BULLET_TYPES, MAX_HP, ARENA, PLATFORMS, snapshot } from '../src/game/sim.ts';
 import { CHARACTERS } from '../src/game/chars.ts';
 
 let fail = 0;
@@ -326,6 +326,75 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   const nonSolid = PLATFORMS.filter((pl) => !pl.solid);
   ok(Math.max(...nonSolid.map((pl) => pl.y)) > ARENA.ground * 0.4, `平台纵向铺满大地图（最低平台y=${Math.max(...nonSolid.map((pl) => pl.y)).toFixed(0)}，地面${ARENA.ground}）`);
   ok(nonSolid.every((pl) => pl.y + pl.h <= ARENA.ground && pl.y > 0), `平台都在地面以上且在场内`);
+  // 对称性：每条平台关于中线镜像存在（x+w/2 对称）
+  const mid = ARENA.w / 2;
+  const keyOf = (pl) => Math.round(pl.y) + ':' + Math.round(Math.abs(pl.x + pl.w / 2 - mid));
+  const keys = nonSolid.map(keyOf);
+  ok(keys.every((k) => keys.indexOf(k) !== keys.lastIndexOf(k)), `平台左右对称（中线${mid}）`);
+  // 固定分布：再建一局大混战，平台逐条一致
+  const snapA = PLATFORMS.map((pl) => `${pl.x},${pl.y},${pl.w},${pl.h},${pl.solid}`).join('|');
+  createMatch(130, [CHARACTERS[1].weapon, CHARACTERS[0].weapon, CHARACTERS[2].weapon], { melee: 3 });
+  const snapB = PLATFORMS.map((pl) => `${pl.x},${pl.y},${pl.w},${pl.h},${pl.solid}`).join('|');
+  ok(snapA === snapB, `平台固定分布（每局相同）`);
+  // BFS可达性：从地面出发，逐层跳跃（垂直差≤277.8跳高、水平区间距离≤209水平位移）可达每一块平台
+  {
+    const H = 1000 * 1000 / (2 * 1800), R = 209;
+    const solids = PLATFORMS.filter((pl) => pl.solid); // 地面（起点，全域）
+    const rest = nonSolid;
+    const reach = new Set();
+    let frontier = solids;
+    for (let guard = 0; guard < 60 && frontier.length && reach.size < rest.length; guard++) {
+      const next = [];
+      for (const b of rest) {
+        if (reach.has(b)) continue;
+        for (const a of frontier) {
+          const dy = a.y - b.y; // 向上跳
+          if (dy <= 0 || dy > H + 1) continue;
+          const gap = Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
+          if (gap > R + 1) continue;
+          reach.add(b); next.push(b); break;
+        }
+      }
+      frontier = next;
+    }
+    ok(reach.size === rest.length, `全部平台均可到达（BFS ${reach.size}/${rest.length}）`);
+  }
+  // 固定分布：两次创建大混战平台布局完全一致（每局相同）
+  const snap1 = JSON.stringify(PLATFORMS);
+  const mFix = createMatch(999, [CHARACTERS[1].weapon, CHARACTERS[1].weapon, CHARACTERS[1].weapon], { melee: 3 });
+  ok(JSON.stringify(PLATFORMS) === snap1, `平台固定分布（每局相同，非随机）`);
+  // 对称性：非地面平台中心x关于4800镜像成对
+  const cxs = nonSolid.map((pl) => pl.x + pl.w / 2).sort((a, b) => a - b);
+  let symmetric = true;
+  for (let i = 0; i < cxs.length; i++) if (Math.abs((cxs[i] + cxs[cxs.length - 1 - i]) / 2 - ARENA.w / 2) > 1) symmetric = false;
+  ok(symmetric, `平台左右镜像对称`);
+  // BFS可达性：跳跃高度277.8、跳上225层高的滞空水平位移≈209 → 全部平台从地面可达
+  {
+    const H = (1000 * 1000) / (2 * 1800);          // 跳跃高度
+    const tUp = 1000 / 1800;                        // 上升到顶点
+    const tDn = Math.sqrt((2 * (H - 225)) / 1800);  // 从顶点落到+225
+    const Rh = 262.5 * (tUp + tDn);                 // 滞空水平位移≈209
+    const plats = nonSolid.map((pl) => ({ lo: pl.x, hi: pl.x + pl.w, y: pl.y }));
+    const grounds = PLATFORMS.filter((pl) => pl.solid).map((pl) => ({ lo: pl.x, hi: pl.x + pl.w, y: pl.y }));
+    const reach = new Array(plats.length).fill(false);
+    let frontier = grounds.map((g) => ({ ...g }));
+    let guard = 0;
+    while (frontier.length && guard++ < 200) {
+      const next = [];
+      for (const p of plats) {
+        if (reach[p.lo * 100000 + p.y] === true) continue;
+        for (const f of frontier) {
+          const dy = f.y - p.y;                     // 向上跳：目标在上方
+          if (dy <= 0 || dy > H) continue;
+          const gap = Math.max(p.lo - f.hi, f.lo - p.hi); // 区间水平间隔（重叠为负）
+          if (gap <= Rh) { reach[p.lo * 100000 + p.y] = true; next.push(p); break; }
+        }
+      }
+      frontier = next;
+    }
+    const unreachable = plats.filter((p, i) => !reach[p.lo * 100000 + p.y]);
+    ok(unreachable.length === 0, `全部平台从地面可达（${plats.length - unreachable.length}/${plats.length}）`);
+  }
   const xs = m.players.map((p) => p.x);
   ok(xs.every((x) => x > 0 && x < ARENA.w), `CPU随机出生在场内（${xs.map((x) => x.toFixed(0)).join(',')}）`);
   ok(Math.abs(xs[0] - xs[1]) > 100 && Math.abs(xs[1] - xs[2]) > 100, `出生点互不重叠`);
@@ -348,6 +417,23 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   const m2 = createMatch(121, [CHARACTERS[1].weapon, { type: 'none' }]);
   ok(ARENA.w === 3200 && ARENA.ground === 1720, `双人模式恢复标准地图（w=${ARENA.w}）`);
   ok(m2.players.length === 2 && !m2.melee, `双人模式2玩家`);
+  // 狙击CPU锁定：施放E后 lockTarget 记录存活目标、snapshot带lt（修复大混战准心缺失/伤害丢失）
+  const m5 = createMatch(124, [CHARACTERS[2].weapon, CHARACTERS[2].weapon, CHARACTERS[2].weapon], { melee: 3 });
+  for (let t = 0; t < 200; t++) stepMatch(m5, [{}, {}, {}]);
+  const sn = m5.players[1];
+  sn.abilityCd = 0;
+  for (let t = 0; t < 60 * 3 && sn.lockT <= 0 && sn.lockAnim <= 0; t++) stepMatch(m5, [{}, aiInput(m5, sn), {}]);
+  ok(sn.lockTarget != null && m5.players[sn.lockTarget] && !m5.players[sn.lockTarget].dead && m5.players[sn.lockTarget].hp > 0,
+    `狙击锁定目标有效且存活（target=${sn.lockTarget}）`);
+  const snapM = snapshot(m5);
+  ok(snapM.p[1].lt === sn.lockTarget, `snapshot携带锁定目标索引（lt=${snapM.p[1].lt}）`);
+  // 跟踪期间目标死亡 → 自动切换到最近存活者（准心不消失、结算有目标）
+  const oldT = sn.lockTarget;
+  m5.players[oldT].hp = 0; m5.players[oldT].dead = true;
+  m5.phase = 'fight';
+  stepMatch(m5, [{}, aiInput(m5, sn), {}]);
+  ok(sn.lockTarget != null && sn.lockTarget !== oldT && m5.players[sn.lockTarget].hp > 0,
+    `锁定目标死亡后自动切最近存活者（${oldT}→${sn.lockTarget}）`);
   // AI毁灭菇Q：冷却好即备射（无需接近敌人）；反应延迟最多0.7秒，多推1秒
   const m3 = createMatch(122, [CHARACTERS[1].weapon, CHARACTERS[0].weapon]);
   for (let t = 0; t < 200; t++) stepMatch(m3, [{}, {}]);
