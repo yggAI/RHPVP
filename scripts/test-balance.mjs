@@ -323,6 +323,9 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   ok(m.players.length === 3 && m.melee === 3, `大混战3名CPU（实际${m.players.length}，melee=${m.melee}）`);
   ok(ARENA.w === 3200 * 3 && ARENA.ground === 1720 * 3, `地图3倍（w=${ARENA.w}，ground=${ARENA.ground}）`);
   ok(PLATFORMS.length > 21 * 3, `平台数量更多（${PLATFORMS.length}条）`);
+  const nonSolid = PLATFORMS.filter((pl) => !pl.solid);
+  ok(Math.max(...nonSolid.map((pl) => pl.y)) > ARENA.ground * 0.4, `平台纵向铺满大地图（最低平台y=${Math.max(...nonSolid.map((pl) => pl.y)).toFixed(0)}，地面${ARENA.ground}）`);
+  ok(nonSolid.every((pl) => pl.y + pl.h <= ARENA.ground && pl.y > 0), `平台都在地面以上且在场内`);
   const xs = m.players.map((p) => p.x);
   ok(xs.every((x) => x > 0 && x < ARENA.w), `CPU随机出生在场内（${xs.map((x) => x.toFixed(0)).join(',')}）`);
   ok(Math.abs(xs[0] - xs[1]) > 100 && Math.abs(xs[1] - xs[2]) > 100, `出生点互不重叠`);
@@ -350,6 +353,14 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   for (let t = 0; t < 60 * 17 && dg.qCd > 0; t++) stepMatch(m3, [{}, aiInput(m3, dg)]);
   for (let t = 0; t < 60; t++) stepMatch(m3, [{}, aiInput(m3, dg)]);
   ok(dg.doomState > 0, `毁灭菇CPU冷却好直接释放Q（doomState=${dg.doomState?.toFixed(1)}）`);
+  // 大地图CPU瞄准不超地面（修复往天上打：inferno预判my钳制到ARENA.ground）
+  const m4 = createMatch(123, [CHARACTERS[1].weapon, CHARACTERS[1].weapon, CHARACTERS[1].weapon], { melee: 3 });
+  m4.cpuDiffs = ['inferno', 'inferno', 'inferno'];
+  for (let t = 0; t < 200; t++) stepMatch(m4, [{}, {}, {}]);
+  for (const p of m4.players) {
+    const inp = aiInput(m4, p);
+    ok(inp.my <= ARENA.ground - 34.75 + 1, `CPU${p.i}瞄准my不超地面（${inp.my.toFixed(0)} ≤ ${ARENA.ground - 34.75}）`);
+  }
 }
 
 console.log(fail === 0 ? '\n=== 全部通过 ===' : `\n=== ${fail} 项失败 ===`);

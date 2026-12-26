@@ -276,6 +276,7 @@ export class Renderer {
         ctx.arc(p.x, p.y - 34.75, mr, 0, Math.PI * 2);
         ctx.stroke();
       }
+      if (this.melee && p.d) continue; // 大混战：死亡CPU不绘制（避免贴图残留）
       spr.update(
         {
           vx: p.vx, vy: p.vy,

@@ -534,8 +534,26 @@ function update(dt: number, now: number) {
     const r = state.renderer!;
     const inp0 = input.get();
     if (r.cricketCam !== 'free') {
-      if (inp0.right && !state.meleePrevRight) r.cricketCam = ((r.cricketCam as number) + 1) % m.players.length;
-      if (inp0.left && !state.meleePrevLeft) r.cricketCam = ((r.cricketCam as number) - 1 + m.players.length) % m.players.length;
+      const aliveIdx = m.players.filter((p) => !p.dead && p.hp > 0).map((p) => p.i);
+      const cur = r.cricketCam as number;
+      const curAlive = m.players[cur] && !m.players[cur].dead && m.players[cur].hp > 0;
+      if (!curAlive || !aliveIdx.includes(cur)) {
+        // 被跟随的CPU死亡：自动切换为自由移动（若仍有存活者则跟随第一个存活CPU）
+        r.cricketCam = aliveIdx.length ? aliveIdx[0] : 'free';
+        if (!aliveIdx.length) { /* 全灭：自由移动（matchEnd 即将结算） */ }
+      } else {
+        // A/D切换：只切到存活CPU（循环），死亡目标跳过
+        if (inp0.right && !state.meleePrevRight) {
+          let n = cur;
+          for (let k = 0; k < m.players.length; k++) { n = (n + 1) % m.players.length; if (aliveIdx.includes(n)) break; }
+          r.cricketCam = aliveIdx.includes(n) ? n : cur;
+        }
+        if (inp0.left && !state.meleePrevLeft) {
+          let n = cur;
+          for (let k = 0; k < m.players.length; k++) { n = (n - 1 + m.players.length) % m.players.length; if (aliveIdx.includes(n)) break; }
+          r.cricketCam = aliveIdx.includes(n) ? n : cur;
+        }
+      }
     } else {
       const sp = 560 * dt;
       if (inp0.left) r.camX -= sp;

@@ -42,17 +42,17 @@ function buildMeleeArena() {
     for (const p of BASE_PLATFORMS) {
       list.push(p.solid
         ? { x: ox, y: ARENA.ground, w: segW, h: p.h, solid: true } // 地面每段按新地面高度
-        : { x: p.x + ox, y: p.y, w: p.w, h: p.h, solid: p.solid });
+        : { x: p.x + ox, y: p.y * M.arenaMul, w: p.w * M.arenaMul, h: p.h, solid: p.solid }); // 平台x/y随3倍地图等比放大铺满全场
     }
   }
-  // 段与段衔接处随机加密平台：3段接缝附近各铺一排高低错落的新平台
+  // 段与段衔接处加密平台：接缝附近上下铺高低错落的新平台（覆盖纵向空旷区）
   const rngRows = M.extraPlatformRows;
   for (let s = 1; s < M.arenaMul; s++) {
     const cx = s * segW;
-    for (let r = 0; r < rngRows; r++) {
-      const y = BASE_ARENA.h * (0.45 + r * 0.16);
-      list.push({ x: cx - 360 + (r % 2) * 220, y, w: 340, h: 24, solid: false });
-      list.push({ x: cx + 40 - (r % 2) * 180, y: y + 90, w: 300, h: 24, solid: false });
+    for (let r = 0; r < rngRows * 2; r++) {
+      const y = ARENA.ground * (0.35 + r * 0.11);
+      list.push({ x: cx - 420 + (r % 2) * 260, y, w: 420, h: 24, solid: false });
+      list.push({ x: cx + 60 - (r % 2) * 200, y: y + 140, w: 380, h: 24, solid: false });
     }
   }
   PLATFORMS.length = 0;
@@ -1668,12 +1668,12 @@ export function aiInput(m, me) {
     let t = Math.hypot(foe.x - sx, foe.y - 34.75 - sy) / sp;
     for (let k = 0; k < 6; k++) {
       let py = (foe.y - 34.75) + tvy * t + 0.5 * g * t * t;
-      py = Math.min(py, 1720 - 34.75); // 敌人落地后不再下坠
+      py = Math.min(py, ARENA.ground - 34.75); // 敌人落地后不再下坠（大地图地面随ARENA）
       t = Math.hypot((foe.x + tvx * t) - sx, py - sy) / sp;
     }
     t = clamp(t, 0, 2.5); // 过长外推误差大，截断
     inp.mx = foe.x + tvx * t;
-    inp.my = Math.min((foe.y - 34.75) + tvy * t + 0.5 * g * t * t, 1720 - 34.75);
+    inp.my = Math.min((foe.y - 34.75) + tvy * t + 0.5 * g * t * t, ARENA.ground - 34.75);
   }
 
   // 视野：与玩家距离小于视野半径（约一屏）才算"看到"；移动不受影响，攻击受视野限制
