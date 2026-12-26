@@ -410,6 +410,7 @@ export class Renderer {
 
     this.drawDrones(ctx, state);
     this.drawEnemyIndicator(ctx, state, localIndex);
+    this.drawMeleeIndicators(ctx, state);
 
     if (state.phase === 'countdown') this.drawCountdown(ctx, state);
     if (state.phase === 'roundEnd') this.drawRoundBanner(ctx, state);
@@ -526,6 +527,47 @@ export class Renderer {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+  }
+
+  /** 大混战玩家视野：小红箭头指向视野外的每个存活敌人（屏幕边缘），距离最近者放大1.5倍；CPU死亡箭头消失 */
+  drawMeleeIndicators(ctx: CanvasRenderingContext2D, state: View) {
+    const players = state.players;
+    if (!players.length || !players[0] || players[0].d) return; // 玩家存活才有"玩家视野"
+    const me = players[0];
+    const vw = this.vw || VIEW_W, vh = this.vh || VIEW_H;
+    const cx = this.camX + vw / 2, cy = this.camY + vh / 2;
+    type Out = { dx: number; dy: number; dist: number };
+    const outs: Out[] = [];
+    for (let i = 1; i < players.length; i++) {
+      const foe = players[i];
+      if (!foe || foe.d) continue; // 死亡CPU：无箭头
+      const inView = foe.x > this.camX + U.enemyIndicator.margin && foe.x < this.camX + vw - U.enemyIndicator.margin
+        && foe.y > this.camY + U.enemyIndicator.margin && foe.y < this.camY + vh - U.enemyIndicator.margin;
+      if (inView) continue; // 视野内不画
+      const dx = foe.x - cx, dy = (foe.y - 40) - cy;
+      outs.push({ dx, dy, dist: Math.hypot(me.x - foe.x, me.y - foe.y) }); // 距离按玩家实际位置算
+    }
+    if (!outs.length) return;
+    let nearest = 0;
+    for (let k = 1; k < outs.length; k++) if (outs[k].dist < outs[nearest].dist) nearest = k;
+    outs.forEach((o, k) => {
+      const tX = o.dx > 0 ? (this.camX + vw - U.enemyIndicator.edge - cx) / o.dx : o.dx < 0 ? (this.camX + U.enemyIndicator.edge - cx) / o.dx : Infinity;
+      const tY = o.dy > 0 ? (this.camY + vh - U.enemyIndicator.edge - cy) / o.dy : o.dy < 0 ? (this.camY + U.enemyIndicator.edge - cy) / o.dy : Infinity;
+      const t = Math.min(tX, tY);
+      if (!isFinite(t) || t <= 0) return;
+      const ex = cx + o.dx * t, ey = cy + o.dy * t;
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(Math.atan2(o.dy, o.dx));
+      const sc = k === nearest ? 1.5 : 1; // 最近的视野外敌人箭头×1.5
+      ctx.scale(sc, sc);
+      ctx.fillStyle = 'rgba(255,85,102,0.9)';
+      ctx.beginPath();
+      ctx.moveTo(15, 0); ctx.lineTo(-10, -10); ctx.lineTo(-10, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    });
   }
 
   /** 僚机（魔法猫尾草E/Q）：白色球体猫头漂浮于主人侧前方，随主人朝向翻转 */

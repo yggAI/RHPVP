@@ -456,6 +456,14 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   stepMatch(m7, [{}, {}, {}]);
   ok(mag.dead && mag.magT === 0 && mag.lockT === 0 && mag.qLockT === 0, `死亡清残留（magT=${mag.magT}, lockT=${mag.lockT}）`);
   // 杨桃流星Q：canSee要求（模拟：直接构造aiInput视野判定）——充能满+远处敌人不备射由qReady内联，此处验证死亡清残留+太阳神节奏即可
+  // 玩家参战获胜：P0活到最后 → winner=0（phase=matchEnd）
+  const m8 = createMatch(127, [CHARACTERS[0].weapon, CHARACTERS[2].weapon, CHARACTERS[6].weapon], { melee: 3 });
+  m8.hasPlayer = true;
+  m8.phase = 'fight';
+  for (const p of m8.players) { p.x = 4800 + p.i * 200; p.y = ARENA.ground; }
+  m8.players[1].hp = 0; m8.players[2].hp = 0;
+  for (let t = 0; t < 10; t++) stepMatch(m8, [{}, {}, {}]);
+  ok(m8.phase === 'matchEnd' && m8.winner === 0, `大混战玩家获胜（winner=${m8.winner}, phase=${m8.phase}）`);
   // AI毁灭菇Q：冷却好即备射（无需接近敌人）；反应延迟最多0.7秒，多推1秒
   const m3 = createMatch(122, [CHARACTERS[1].weapon, CHARACTERS[0].weapon]);
   for (let t = 0; t < 200; t++) stepMatch(m3, [{}, {}]);

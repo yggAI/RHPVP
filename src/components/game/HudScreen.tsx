@@ -32,6 +32,7 @@ export default function HudScreen(p: Props) {
         </div>
       </div>
       <div id="dummy-stats" className="g-dummy-stats" style={{ display: 'none' }} />
+      <div id="melee-feed" className="g-feed" aria-live="polite" />
       <div className="g-hud-bottom">
         <button id="btn-dummy-back" className="g-btn mini" style={{ display: 'none' }} onClick={p.onDummyBack}>← 返回菜单</button>
         <span id="room-badge" className="g-badge">ROOM ----</span>

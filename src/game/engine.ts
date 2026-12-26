@@ -347,7 +347,13 @@ function visionMulNow() {
     }
     return 1;
   }
-  if (state.mode === 'melee') return 1;
+  if (state.mode === 'melee') {
+    // 大混战：玩家操控或观战跟随谁的镜头，就取谁的武器视野倍率（狙击130%）；自由观战1
+    const r = state.renderer!;
+    const idx = r.cricketCam === 'free' ? -1 : (r.cricketCam as number);
+    const w = state.match && state.match.weapons ? state.match.weapons[idx] : null;
+    return (w && w.ai && w.ai.visionMul) || 1;
+  }
   const w = state.match && state.match.weapons ? state.match.weapons[state.localIndex] : null;
   return (w && w.ai && w.ai.visionMul) || 1;
 }
@@ -420,8 +426,32 @@ function badgeIndex() {
   return state.localIndex;
 }
 
+// 大混战死亡播报：左下角条目（编号·植物名 死亡），2.6秒后淡出移除
+const meleePrevDead: boolean[] = [];
+function feedMeleeDeaths(m: Match) {
+  if (state.mode !== 'melee' || !m || !m.players) return;
+  for (const p of m.players) {
+    if (p.dead && !meleePrevDead[p.i]) {
+      meleePrevDead[p.i] = true;
+      const isYou = !!m.hasPlayer && p.i === 0;
+      const ci = m.hasPlayer ? (p.i === 0 ? state.meleeCfg?.player?.char : state.meleeCfg?.list[p.i - 1]?.char) : state.meleeCfg?.list[p.i]?.char;
+      const label = isYou ? '你' : `CPU${m.hasPlayer ? p.i : p.i + 1}·${ci != null ? CHARACTERS[ci].name : ''}`;
+      const host = $('melee-feed');
+      if (host) {
+        const item = document.createElement('div');
+        item.className = 'g-feed-item';
+        item.textContent = isYou ? `${label}死亡（已进入观战）` : `${label} 死亡`;
+        host.appendChild(item);
+        while (host.children.length > 4) host.removeChild(host.firstChild!); // 最多4条
+        setTimeout(() => { item.remove(); }, 2600);
+      }
+    }
+  }
+}
+
 function update(dt: number, now: number) {
   const m = state.match;
+  feedMeleeDeaths(m);
   if (!m) return;
 
   const eB = $('e-badge');
@@ -786,10 +816,12 @@ function showResult(won: boolean) {
   const title = $('result-title'), sub = $('result-sub');
   if (state.mode === 'melee') {
     const w = m.winner >= 0 ? m.players[m.winner] : null;
-    const ci = w && state.meleeCfg ? state.meleeCfg.list[w.i]?.char : undefined;
-    const name = w ? `CPU${w.i + 1}·${ci != null ? CHARACTERS[ci].name : ''}` : '无人';
-    if (title) { title.textContent = `${name} 获胜`; title.style.color = '#ffd27a'; }
-    if (sub) sub.textContent = `${m.melee}人大混战`;
+    const isYou = !!m.hasPlayer && !!w && w.i === 0;
+    // 玩家模式下 players[0]=玩家、players[1..]=CPU：贴图索引相应偏移
+    const ci = w && state.meleeCfg ? (m.hasPlayer ? (w.i === 0 ? state.meleeCfg.player?.char : state.meleeCfg.list[w.i - 1]?.char) : state.meleeCfg.list[w.i]?.char) : undefined;
+    const name = isYou ? '你' : w ? `CPU${m.hasPlayer ? w.i : w.i + 1}·${ci != null ? CHARACTERS[ci].name : ''}` : '无人';
+    if (title) { title.textContent = isYou ? '胜利' : `${name} 获胜`; title.style.color = isYou ? '#ffd27a' : '#ffd27a'; }
+    if (sub) sub.textContent = `${m.melee}人大混战` + (isYou ? ' · 你活到了最后' : '');
     show('result');
     return;
   }
@@ -883,6 +915,7 @@ function startMelee() {
   const cpuN = hasPlayer ? Math.min(cfg.count, constants.melee.maxCpus - 1) : cfg.count; // 玩家占1名额：总数≤maxCpus
   const cpuChars = cfg.list.slice(0, cpuN).map(({ char }) => CHARACTERS[char].weapon);
   const weapons = hasPlayer ? [CHARACTERS[cfg.player!.char].weapon, ...cpuChars] : cpuChars;
+  meleePrevDead.length = 0; // 清死亡播报缓存
   state.match = createMatch(Date.now() & 0xffff, weapons, { melee: hasPlayer ? cpuN + 1 : cpuN });
   state.match.hasPlayer = hasPlayer; // 大混战玩家参战标记（P0人类操作，死亡后进入观战）
   state.finished = false;
