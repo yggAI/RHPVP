@@ -348,7 +348,7 @@ export class Renderer {
     // 狙击锁定准心：画在目标植物身上，持续旋转；追踪1秒后放大再缩小消失
     // （lockSpin/spruceSpin 自增统一在 update() 中，主循环每帧调用）
     for (const c of state.players) {
-      if (!c) continue;
+      if (!c || c.d) continue; // 死亡玩家不画准心（防残留）
       const lk = c.lk || 0, la = c.la || 0;
       const qk = c.qk || 0, qa = c.qa || 0;
       if (lk <= 0 && la <= 0 && qk <= 0 && qa <= 0) continue;

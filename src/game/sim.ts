@@ -357,6 +357,8 @@ function stepSun(m: Match) {
   for (let k = m.auras.length - 1; k >= 0; k--) {
     const a = m.auras[k];
     a.r += spd * DT;
+    const owner = m.players[a.ow];
+    if (owner && owner.dead) { m.auras.splice(k, 1); continue; } // 释放者死亡：光圈立即消散（无残留）
     if (a.r >= A.auraMax) { m.auras.splice(k, 1); continue; }
     // 敌人碰到光圈边缘：每帧50伤害 + 施放者获得5阳光（特殊状态翻倍为10）；任意敌人（大混战全员）
     const ow = m.players[a.ow];
@@ -1522,6 +1524,14 @@ function checkRoundEnd(m: Match) {
     for (const p of m.players) {
       if (!p.dead && !p.dummy && p.hp <= 0) {
         p.dead = true;
+        // 清除死者特效残留：磁场/锁定准心/扫射/冻结/毁灭菇/太阳神Q状态（drones由ow.dead清理、光圈在更新循环中消散）
+        p.magT = 0; p.magTick = 0;
+        p.lockT = 0; p.lockAnim = 0; p.lockTarget = null;
+        p.qLockT = 0; p.qLockAnim = 0; p.qLockTarget = null; p.qDmg = 0;
+        p.sweepE = null; p.sweepQ = null;
+        p.fzT = 0; p.fz = 0; p.fzCrit = 0;
+        p.doomState = 0; p.qStateT = 0; p.drs = 0;
+        p.bigshotFire = null; p.sweepBurst = null;
         const w = m.players[m.winner >= 0 ? m.winner : 0];
         m.fx.push({ t: 'ko', x: p.x, y: p.y, dir: w ? Math.sign(w.x - p.x) || 1 : 1 });
       }
@@ -1542,7 +1552,16 @@ function checkRoundEnd(m: Match) {
     if (winner >= 0) {
       m.scores[winner]++;
       m.winner = winner;
-      m.players[1 - winner].dead = true;
+      const loser2 = m.players[1 - winner];
+      loser2.dead = true;
+      // 清除死者特效残留（同大混战：磁场/锁定/扫射/冻结等）
+      loser2.magT = 0; loser2.magTick = 0;
+      loser2.lockT = 0; loser2.lockAnim = 0; loser2.lockTarget = null;
+      loser2.qLockT = 0; loser2.qLockAnim = 0; loser2.qLockTarget = null; loser2.qDmg = 0;
+      loser2.sweepE = null; loser2.sweepQ = null;
+      loser2.fzT = 0; loser2.fz = 0; loser2.fzCrit = 0;
+      loser2.doomState = 0; loser2.qStateT = 0; loser2.drs = 0;
+      loser2.bigshotFire = null; loser2.sweepBurst = null;
       m.fx.push({ t: 'ko', x: m.players[1 - winner].x, y: m.players[1 - winner].y, dir: winner === 0 ? 1 : -1 });
     }
     m.phase = 'roundEnd';
@@ -1712,11 +1731,18 @@ export function aiInput(m, me) {
   me.abDelay = Math.max(0, (me.abDelay || 0) - DT);
   // E寒霜回涌（究极杉叶）：攒够300能量或血量低于40%且有能量时才施放（避免0能量空放浪费冷却）
   const healReady = kind === 'heal' && ((me.energy || 0) >= 300 || ((me.energy || 0) > 0 && me.hp < MAX_HP * 0.4));
-  // E天降神光（究极太阳神）：阳光>=消耗(150)且看到敌人才施放（E无冷却，避免浪费阳光空放）
-  const sunReady = kind === 'sunmeteorE' && (me.sun || 0) >= ((ab.ability && ab.ability.cost) || CH.solarcabbage.sun.costE) && canSee;
+  // E天降神光（究极太阳神）：每0.25秒检测一次，阳光>=消耗(150)且看到敌人才施放（E无冷却，避免浪费阳光空放）
+  me.sunCheckT = Math.max(0, (me.sunCheckT == null ? 0 : me.sunCheckT) - DT);
+  let sunReady = false;
+  if (kind === 'sunmeteorE' && me.sunCheckT <= 0) {
+    me.sunCheckT = 0.25; // 0.25秒检测周期
+    sunReady = (me.sun || 0) >= ((ab.ability && ab.ability.cost) || CH.solarcabbage.sun.costE) && canSee;
+  }
   // 冻结期间不备射（同上，避免解冻后E永远施放不出）
-  const abReady = ab && ab.ability && (canSee || kind === 'lock' || healReady || sunReady) && me.abilityCd <= 0
-    && (kind !== 'heal' || healReady) && (kind !== 'sunmeteorE' || sunReady) && me.fzT <= 0;
+  // 太阳神：已进入备射状态（abPend）时维持abReady，等待反应延迟出手（周期检测只触发新备射）
+  const sunPending = kind === 'sunmeteorE' && me.abPend;
+  const abReady = ab && ab.ability && (canSee || kind === 'lock' || healReady || sunReady || sunPending) && me.abilityCd <= 0
+    && (kind !== 'heal' || healReady) && (kind !== 'sunmeteorE' || sunReady || sunPending) && me.fzT <= 0;
   if (!abReady) {
     me.abPend = false;
     me.abDelay = 0;
@@ -1730,7 +1756,7 @@ export function aiInput(m, me) {
   // 自爆型（毁灭菇机枪射手）Q冷却好也直接备射（无需接近敌人——释放位置在自身处）；充能型充能足够
   // 冻结期间不备射（同上，避免解冻后Q永远施放不出）
   const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' || ab.ult.kind === 'dronstate' || ab.ult.kind === 'sweepq' || ab.ult.kind === 'bigshot' || ab.ult.kind === 'sunstate' || ab.ult.kind === 'selfblast' ? (me.qCd || 0) <= 0
-    : me.qCharges >= ab.ult.minCharges);
+    : me.qCharges >= ab.ult.minCharges) && (ab.ult.kind !== 'starmeteor' || canSee); // 究极杨桃Q：看到敌人才释放
   if (!qReady) {
     me.qPend = false;
     me.qDelay = 0;

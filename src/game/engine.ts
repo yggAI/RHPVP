@@ -31,7 +31,7 @@ export interface GameShell {
 }
 
 export interface CricketCfg { c1: number; d1: string; c2: number; d2: string }
-export interface MeleeCfg { count: number; list: Array<{ char: number; diff: string }> }
+export interface MeleeCfg { count: number; list: Array<{ char: number; diff: string }>; player?: { char: number } | null }
 
 /** 难度解析：'random' 随机抽取 normal/hard/inferno；未知值回退 hard */
 function resolveDiff(d: string) {
@@ -413,6 +413,10 @@ function badgeIndex() {
   if (state.mode === 'cricket' && state.renderer) {
     return state.renderer.cricketCam === 'free' ? -1 : (state.renderer.cricketCam === 1 ? 1 : 0);
   }
+  if (state.mode === 'melee' && state.renderer) {
+    // 大混战：显示当前跟随的CPU的EQ技能徽标；自由移动隐藏
+    return state.renderer.cricketCam === 'free' ? -1 : (state.renderer.cricketCam as number);
+  }
   return state.localIndex;
 }
 
@@ -537,7 +541,7 @@ function update(dt: number, now: number) {
   } else if (state.mode === 'cricket') {
     if (state.renderer!.cricketCam === 'free') {
       const inp = input.get();
-      const sp = 560 * dt;
+      const sp = 1120 * dt; // 自由移动平移速度（翻倍）
       const r = state.renderer!;
       if (inp.left) r.camX -= sp;
       if (inp.right) r.camX += sp;
@@ -555,8 +559,26 @@ function update(dt: number, now: number) {
     }
     state.acc = Math.min(state.acc, DT);
   } else if (state.mode === 'melee') {
-    // 大混战：跟随模式A/D边沿切换CPUn∓1（循环）；自由模式WASD平移（与斗蛐蛐自由移动相同）
+    // 大混战：玩家参战时P0为人类操作（相机锁定自身）；玩家死亡/纯CPU混战进入观战（跟随/自由移动）
     const r = state.renderer!;
+    const spectate = !m.hasPlayer || !!(m.players[0] && m.players[0].dead);
+    if (!spectate) {
+      // 玩家操控：P0人类输入（WASD+鼠标），其余CPU由aiInput驱动；相机锁定跟随玩家
+      r.cricketCam = 0;
+      const inpP = input.get();
+      const rest = m.players.slice(1).map((p) => aiInput(m, p));
+      state.acc += dt;
+      let steps = 0;
+      while (state.acc >= DT && steps < 15) {
+        stepMatch(m, [inpP, ...rest]);
+        if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0]));
+        state.acc -= DT;
+        steps++;
+        handlePhaseChange();
+      }
+      state.acc = Math.min(state.acc, DT);
+      return;
+    }
     const inp0 = input.get();
     if (r.cricketCam !== 'free') {
       const aliveIdx = m.players.filter((p) => !p.dead && p.hp > 0).map((p) => p.i);
@@ -576,7 +598,7 @@ function update(dt: number, now: number) {
         }
       }
     } else {
-      const sp = 560 * dt;
+      const sp = 1120 * dt; // 自由移动平移速度（翻倍）
       if (inp0.left) r.camX -= sp;
       if (inp0.right) r.camX += sp;
       if (inp0.jump) r.camY -= sp;
@@ -857,13 +879,17 @@ function startMelee() {
   state.mode = 'melee';
   input.leftEdge = input.rightEdge = false; // 清残留边沿
   state.localIndex = 0;
-  const weapons = cfg.list.map(({ char }) => CHARACTERS[char].weapon);
-  state.match = createMatch(Date.now() & 0xffff, weapons, { melee: cfg.count });
+  const hasPlayer = !!cfg.player;
+  const cpuN = hasPlayer ? Math.min(cfg.count, constants.melee.maxCpus - 1) : cfg.count; // 玩家占1名额：总数≤maxCpus
+  const cpuChars = cfg.list.slice(0, cpuN).map(({ char }) => CHARACTERS[char].weapon);
+  const weapons = hasPlayer ? [CHARACTERS[cfg.player!.char].weapon, ...cpuChars] : cpuChars;
+  state.match = createMatch(Date.now() & 0xffff, weapons, { melee: hasPlayer ? cpuN + 1 : cpuN });
+  state.match.hasPlayer = hasPlayer; // 大混战玩家参战标记（P0人类操作，死亡后进入观战）
   state.finished = false;
   state.acc = 0;
   state.snaps = [];
-  state.match.cpuDiffs = cfg.list.map(({ diff }) => resolveDiff(diff));
-  applyMeleeRoster(cfg.list); // N个CPU贴图（修复大混战植物无贴图/贴图错误）
+  state.match.cpuDiffs = hasPlayer ? ['normal', ...cfg.list.slice(0, cpuN).map(({ diff }) => resolveDiff(diff))] : cfg.list.slice(0, cpuN).map(({ diff }) => resolveDiff(diff));
+  applyMeleeRoster(hasPlayer ? [{ char: cfg.player!.char }, ...cfg.list.slice(0, cpuN)] : cfg.list.slice(0, cpuN)); // 全员贴图（含玩家）
   const r = state.renderer!;
   r.camInit = false;
   r.cricket = true;      // 启用观战相机（跟随/WASD平移+滚轮缩放）

@@ -28,6 +28,8 @@ function PlayInner() {
   const apiRef = useRef<GameApi | null>(null);
   const [phase, setPhase] = useState<ScreenName>('hud'); // 实际只会是 lobby/hud/result
   const [cam, setCam] = useState<number | 'free'>(0);
+  const hasPlayerQ = sp.get('mode') === 'melee' && sp.get('player') === '1'; // 大混战玩家参战
+  const [playerDead, setPlayerDead] = useState(false); // 玩家死亡后才显示跟随CPU/自由移动切换器
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -40,6 +42,18 @@ function PlayInner() {
       toast,
     });
     apiRef.current = api;
+
+    // 大混战玩家参战：轮询玩家死亡状态（死亡后显示观战切换器）并同步观战cam高亮
+    let pollT: ReturnType<typeof setInterval> | null = null;
+    if (hasPlayerQ) {
+      pollT = setInterval(() => {
+        const g = (window as unknown as { __game?: { match?: { players?: Array<{ dead?: boolean }> }, renderer?: { cricketCam?: number | 'free' } } }).__game;
+        const p0 = g?.match?.players?.[0];
+        if (p0?.dead) setPlayerDead(true);
+        const cc = g?.renderer?.cricketCam;
+        if (cc != null) setCam((prev) => (prev === cc ? prev : cc));
+      }, 250);
+    }
 
     // 查询参数 → 模式分派
     const mode = sp.get('mode');
@@ -65,7 +79,9 @@ function PlayInner() {
         const chars = (sp.get('chars') || '').split(',').map((x) => Number(x) || 0);
         const diffs = (sp.get('diffs') || '').split(',').map((x) => x || 'hard');
         const list = Array.from({ length: count }, (_, i) => ({ char: chars[i] ?? 0, diff: diffs[i] ?? 'hard' }));
-        api.startMelee({ count, list });
+        const withPlayer = sp.get('player') === '1';
+        const pchar = Number(sp.get('pchar')) || 0;
+        api.startMelee({ count, list, player: withPlayer ? { char: pchar } : null });
       } else {
         router.replace('/');
         return;
@@ -77,6 +93,7 @@ function PlayInner() {
     }
 
     return () => {
+      if (pollT) clearInterval(pollT);
       apiRef.current?.dispose(); // 卸载：拆除会话（断网/停循环），引擎模块状态保留供下次挂载
       apiRef.current = null;
     };
@@ -111,7 +128,7 @@ function PlayInner() {
         />
 
         <MeleeCamCtrl
-          visible={sp.get('mode') === 'melee' && phase === 'hud'}
+          visible={sp.get('mode') === 'melee' && phase === 'hud' && (!hasPlayerQ || playerDead)}
           cam={cam}
           onCam={handleCam}
         />

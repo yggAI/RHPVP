@@ -434,6 +434,28 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   stepMatch(m5, [{}, aiInput(m5, sn), {}]);
   ok(sn.lockTarget != null && sn.lockTarget !== oldT && m5.players[sn.lockTarget].hp > 0,
     `锁定目标死亡后自动切最近存活者（${oldT}→${sn.lockTarget}）`);
+  // 太阳神CPU：阳光>=150时0.25秒检测周期内释放E（流星出现）
+  const m6 = createMatch(125, [CHARACTERS[8].weapon, CHARACTERS[8].weapon, CHARACTERS[8].weapon], { melee: 3 }); // 索引8=究极太阳神
+  m6.phase = 'fight';
+  for (const p of m6.players) { p.sun = 200; }
+  // 三人拉近（canSee视野950内）
+  for (const p of m6.players) { p.x = 4800 + p.i * 200; p.y = ARENA.ground; }
+  let meteor = false;
+  for (let t = 0; t < 60 * 2 && !meteor; t++) {
+    stepMatch(m6, m6.players.map((p) => aiInput(m6, p)));
+    meteor = m6.bullets.some((b) => b.sunMeteor);
+  }
+  ok(meteor, `太阳神CPU阳光>=150释放E（2秒内出现流星）`);
+  // 死亡清残留：磁场玩家死亡后magT清零（无特效残留）
+  const m7 = createMatch(126, [CHARACTERS[1].weapon, CHARACTERS[1].weapon, CHARACTERS[1].weapon], { melee: 3 });
+  m7.phase = 'fight';
+  const mag = m7.players[0];
+  mag.magT = 5; mag.magTick = 0.1;
+  mag.hp = 0;
+  stepMatch(m7, [{}, {}, {}]);
+  stepMatch(m7, [{}, {}, {}]);
+  ok(mag.dead && mag.magT === 0 && mag.lockT === 0 && mag.qLockT === 0, `死亡清残留（magT=${mag.magT}, lockT=${mag.lockT}）`);
+  // 杨桃流星Q：canSee要求（模拟：直接构造aiInput视野判定）——充能满+远处敌人不备射由qReady内联，此处验证死亡清残留+太阳神节奏即可
   // AI毁灭菇Q：冷却好即备射（无需接近敌人）；反应延迟最多0.7秒，多推1秒
   const m3 = createMatch(122, [CHARACTERS[1].weapon, CHARACTERS[0].weapon]);
   for (let t = 0; t < 200; t++) stepMatch(m3, [{}, {}]);
