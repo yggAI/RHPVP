@@ -69,6 +69,7 @@ const input = {
   keys: new Set<string>(),
   clickEdge: false,
   dodgeEdge: false,
+  leftEdge: false, rightEdge: false, // 大混战A/D切换跟随边沿
   mouse: null as { x: number; y: number } | null,
   leftPressT: 0,
   rightPressT: 0,
@@ -86,6 +87,8 @@ const input = {
         const now = performance.now();
         const L = e.code === 'KeyA' || e.code === 'ArrowLeft';
         const R = e.code === 'KeyD' || e.code === 'ArrowRight';
+        if (L) this.leftEdge = true;   // 大混战A/D切换跟随的边沿信号
+        if (R) this.rightEdge = true;
         const otherLeft = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
         const otherRight = this.keys.has('KeyD') || this.keys.has('ArrowRight');
         if (L) {
@@ -542,15 +545,11 @@ function update(dt: number, now: number) {
         r.cricketCam = aliveIdx.length ? aliveIdx[0] : 'free';
         if (!aliveIdx.length) { /* 全灭：自由移动（matchEnd 即将结算） */ }
       } else {
-        // A/D切换：只切到存活CPU（循环），死亡目标跳过
-        if (inp0.right && !state.meleePrevRight) {
+        // A/D切换（按键边沿触发，避开移动仲裁与touch状态）：只切到存活CPU（循环），死亡目标跳过
+        if (input.rightEdge || input.leftEdge) {
+          const step = input.rightEdge ? 1 : -1;
           let n = cur;
-          for (let k = 0; k < m.players.length; k++) { n = (n + 1) % m.players.length; if (aliveIdx.includes(n)) break; }
-          r.cricketCam = aliveIdx.includes(n) ? n : cur;
-        }
-        if (inp0.left && !state.meleePrevLeft) {
-          let n = cur;
-          for (let k = 0; k < m.players.length; k++) { n = (n - 1 + m.players.length) % m.players.length; if (aliveIdx.includes(n)) break; }
+          for (let k = 0; k < m.players.length; k++) { n = (n + step + m.players.length) % m.players.length; if (aliveIdx.includes(n)) break; }
           r.cricketCam = aliveIdx.includes(n) ? n : cur;
         }
       }
@@ -561,6 +560,7 @@ function update(dt: number, now: number) {
       if (inp0.jump) r.camY -= sp;
       if (inp0.down) r.camY += sp;
     }
+    input.leftEdge = input.rightEdge = false; // 边沿已消费
     state.meleePrevLeft = !!inp0.left;
     state.meleePrevRight = !!inp0.right;
     state.acc += dt;
@@ -602,10 +602,18 @@ function updateHud() {
   const pct = (hp: number) => Math.max(0, Math.min(100, (hp / MAX_HP) * 100)) + '%';
   const h1 = $('hp-p1'), h2 = $('hp-p2'), s1 = $('stam-p1'), s2 = $('stam-p2');
   const rs = $('round-score'), rl = $('round-label');
-  if (h1) h1.style.width = pct(m.players[0].hp);
-  if (h2) h2.style.width = pct(m.players[1].hp);
-  if (s1) s1.style.width = Math.max(0, Math.min(100, m.players[0].stam)) + '%';
-  if (s2) s2.style.width = Math.max(0, Math.min(100, m.players[1].stam)) + '%';
+  if (m.melee) {
+    // 大混战：隐藏左右上角血条/体力条（头顶已有等比血条/体力条）
+    for (const el of [h1, h2, s1, s2]) if (el) el.style.display = 'none';
+  } else {
+    for (const el of [h1, h2, s1, s2]) if (el) el.style.display = '';
+  }
+  if (!m.melee) {
+    if (h1) h1.style.width = pct(m.players[0].hp);
+    if (h2) h2.style.width = pct(m.players[1].hp);
+    if (s1) s1.style.width = Math.max(0, Math.min(100, m.players[0].stam)) + '%';
+    if (s2) s2.style.width = Math.max(0, Math.min(100, m.players[1].stam)) + '%';
+  }
   if (m.melee) {
     const alive = m.players.filter((p) => !p.dead && p.hp > 0).length;
     if (rs) rs.textContent = `存活 ${alive}/${m.melee}`;
@@ -823,6 +831,7 @@ function startGame(hostChar: number, hostSkin: number, guestChar: number, guestS
 function startMelee() {
   const cfg = state.meleeCfg!;
   state.mode = 'melee';
+  input.leftEdge = input.rightEdge = false; // 清残留边沿
   state.localIndex = 0;
   const weapons = cfg.list.map(({ char }) => CHARACTERS[char].weapon);
   state.match = createMatch(Date.now() & 0xffff, weapons, { melee: cfg.count });

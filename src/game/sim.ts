@@ -39,10 +39,16 @@ function buildMeleeArena() {
   const segW = BASE_ARENA.w;
   for (let s = 0; s < M.arenaMul; s++) {
     const ox = s * segW;
+    let idx = 0;
     for (const p of BASE_PLATFORMS) {
-      list.push(p.solid
-        ? { x: ox, y: ARENA.ground, w: segW, h: p.h, solid: true } // 地面每段按新地面高度
-        : { x: p.x + ox, y: p.y * M.arenaMul, w: p.w * M.arenaMul, h: p.h, solid: p.solid }); // 平台x/y随3倍地图等比放大铺满全场
+      if (p.solid) {
+        list.push({ x: ox, y: ARENA.ground, w: segW, h: p.h, solid: true }); // 地面每段按新地面高度
+        continue;
+      }
+      // 平台x/y随3倍地图等比放大；y加段间错位+确定性伪随机抖动（±110），避免同一高度堆成一堆
+      const jit = ((s * 97 + idx * 53) % 221) - 110;
+      list.push({ x: p.x + ox + ((idx % 2) * 60 - 30), y: p.y * M.arenaMul + jit + s * 45, w: p.w * M.arenaMul, h: p.h, solid: p.solid });
+      idx++;
     }
   }
   // 段与段衔接处加密平台：接缝附近上下铺高低错落的新平台（覆盖纵向空旷区）
@@ -167,14 +173,14 @@ export function createMatch(seed = 1, weapons?: WeaponDef[], opts: Record<string
     countdown: 3,
     time: 0, // 战斗阶段累计时长（木桩30秒统计窗口用）
   };
-  // 大混战：CPU随机出生在地图各个位置（分段随机保证间距），出生在地面
+  // 大混战：CPU随机出生在地图各个位置（x分段随机保证间距；y随机，可在空中落下）
   if (m.melee) {
     const n = count, inset = G.spawn.x, span = ARENA.w - inset * 2;
     const slots = Array.from({ length: n }, (_, i) => i).sort(() => Math.random() - 0.5);
     for (let i = 0; i < n; i++) {
       const p = m.players[slots[i]];
       p.x = inset + ((i + Math.random()) / n) * span;
-      p.y = ARENA.ground;
+      p.y = 180 + Math.random() * Math.max(1, ARENA.ground - 260); // 180 ~ 地面上方80px（含空中）
     }
   }
   // 木桩模式：玩家2为僵尸火红莲木桩——不移动、不攻击、血量无限

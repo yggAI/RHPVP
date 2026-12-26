@@ -329,6 +329,8 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   const xs = m.players.map((p) => p.x);
   ok(xs.every((x) => x > 0 && x < ARENA.w), `CPU随机出生在场内（${xs.map((x) => x.toFixed(0)).join(',')}）`);
   ok(Math.abs(xs[0] - xs[1]) > 100 && Math.abs(xs[1] - xs[2]) > 100, `出生点互不重叠`);
+  const ys = m.players.map((p) => p.y);
+  ok(ys.every((y) => y >= 180 && y <= ARENA.ground - 80), `随机出生含空中（y=${ys.map((y) => y.toFixed(0)).join(',')}）`);
   // 全AI混战：推进后有人掉血（索敌最近+战斗发生）
   const hp0 = m.players.map((p) => p.hp);
   for (let t = 0; t < 60 * 20 && m.players.every((p, i) => p.hp === hp0[i]); t++) {
