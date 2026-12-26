@@ -31,6 +31,13 @@ export interface GameShell {
 }
 
 export interface CricketCfg { c1: number; d1: string; c2: number; d2: string }
+export interface MeleeCfg { count: number; list: Array<{ char: number; diff: string }> }
+
+/** 难度解析：'random' 随机抽取 normal/hard/inferno；未知值回退 hard */
+function resolveDiff(d: string) {
+  if (d === 'random') return ['normal', 'hard', 'inferno'][Math.floor(Math.random() * 3)];
+  return d === 'normal' || d === 'hard' || d === 'inferno' ? d : 'hard';
+}
 
 export interface GameApi {
   selection: { char: number; skin: number };
@@ -40,6 +47,7 @@ export interface GameApi {
   startPractice(cpuChar: number, cpuDiff: string): void;
   startDummy(): void;
   startCricket(cfg: CricketCfg): void;
+  startMelee(cfg: MeleeCfg): void;
   /** 房主进入已创建房间（创建请求由菜单页 POST 完成，code/token 经 URL 查询参数传入） */
   hostRoom(code: string, token: string): Promise<void>;
   /** 房客加入房间（加入请求由菜单页 POST 完成，code/token 经 URL 查询参数传入） */
@@ -101,12 +109,28 @@ const input = {
     });
     window.addEventListener('blur', () => { this.keys.clear(); this.moveWinner = null; });
     window.addEventListener('mousemove', (e) => { this.mouse = { x: e.clientX, y: e.clientY }; });
+    // 自由观战视野缩放：斗蛐蛐自由移动/大混战中滚轮放大缩小视野（0.4~3倍，上滚看更多）
+    window.addEventListener('wheel', (e) => {
+      const r = (window as any).__game?.renderer;
+      if (!r || !r.cricket || r.cricketCam !== 'free') return;
+      const f = e.deltaY < 0 ? 1.1 : 0.9;
+      r.freeZoom = Math.max(0.4, Math.min(3, (r.freeZoom || 1) * f));
+    }, { passive: true });
     // 移动端点击屏幕瞄准射击：按下确定方向，按住连射并拖动微调，松手停止。
     // touch-ui 内部的摇杆/按钮手指不触发普攻；同一时刻只跟踪第一根屏幕手指（tapPid）。
     const isUiTarget = (e: Event) => !!(e.target as HTMLElement)?.closest?.('#touch-ui, button');
+    // 移动摇杆圆盘几何判定：点击初始位置落在圆盘内（含10px缓冲）只操作移动，不触发普攻
+    const inStickZone = (x: number, y: number) => {
+      const el = document.getElementById('joy-move');
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      return Math.hypot(x - cx, y - cy) <= r.width / 2 + 10;
+    };
     let tapPid: number | null = null;
     window.addEventListener('pointerdown', (e) => {
       if (controls.mode === 'pc' || tapPid !== null || isUiTarget(e)) return;
+      if (inStickZone(e.clientX, e.clientY)) return; // 圆盘内起点：只操作移动
       tapPid = e.pointerId;
       state.touch.tap = { x: e.clientX, y: e.clientY };
     });
@@ -197,6 +221,7 @@ const state: any = {
   finished: false,
   fxAccum: [] as any[],
   cricketCfg: null as CricketCfg | null,
+  meleeCfg: null as MeleeCfg | null,
   pendingCpuChar: null as number | null,
 };
 
@@ -285,7 +310,16 @@ function lerpView(a: any, b: any, t: number) {
 /* 本机视角的相机视野倍率：取本机角色武器 ai.visionMul（狙击豌豆1.3，玩家与CPU同规则，
  * 相机取景窗口1600×900→2080×1170）；斗蛐蛐观战固定1（观战不缩放）。开局无对局数据时为1 */
 function visionMulNow() {
-  if (state.mode === 'cricket') return 1;
+  const r = state.renderer!;
+  // 斗蛐蛐：跟随模式下视角随跟随角色（跟随狙击豌豆则视野扩大30%）；自由移动固定1
+  if (state.mode === 'cricket') {
+    if (r.cricketCam !== 'free') {
+      const w = state.match && state.match.weapons ? state.match.weapons[r.cricketCam as number] : null;
+      return (w && w.ai && w.ai.visionMul) || 1;
+    }
+    return 1;
+  }
+  if (state.mode === 'melee') return 1;
   const w = state.match && state.match.weapons ? state.match.weapons[state.localIndex] : null;
   return (w && w.ai && w.ai.visionMul) || 1;
 }
@@ -491,6 +525,27 @@ function update(dt: number, now: number) {
       handlePhaseChange();
     }
     state.acc = Math.min(state.acc, DT);
+  } else if (state.mode === 'melee') {
+    // 大混战：自由相机WASD平移；全部CPU按各自难度AI混战（索敌最近的敌人）
+    if (state.renderer!.cricketCam === 'free') {
+      const inp = input.get();
+      const sp = 560 * dt;
+      const r = state.renderer!;
+      if (inp.left) r.camX -= sp;
+      if (inp.right) r.camX += sp;
+      if (inp.jump) r.camY -= sp;
+      if (inp.down) r.camY += sp;
+    }
+    state.acc += dt;
+    let steps = 0;
+    while (state.acc >= DT && steps < 15) {
+      stepMatch(m, m.players.map((p) => aiInput(m, p)));
+      if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0]));
+      state.acc -= DT;
+      steps++;
+      handlePhaseChange();
+    }
+    state.acc = Math.min(state.acc, DT);
   } else if (state.mode === 'guest') {
     const inp = input.get();
     if (now - state.lastSend > 1000 / 60) {
@@ -524,8 +579,14 @@ function updateHud() {
   if (h2) h2.style.width = pct(m.players[1].hp);
   if (s1) s1.style.width = Math.max(0, Math.min(100, m.players[0].stam)) + '%';
   if (s2) s2.style.width = Math.max(0, Math.min(100, m.players[1].stam)) + '%';
-  if (rs) rs.textContent = `${m.scores[0]} : ${m.scores[1]}`;
-  if (rl) rl.textContent = `ROUND ${m.round}`;
+  if (m.melee) {
+    const alive = m.players.filter((p) => !p.dead && p.hp > 0).length;
+    if (rs) rs.textContent = `存活 ${alive}/${m.melee}`;
+    if (rl) rl.textContent = `MELEE`;
+  } else {
+    if (rs) rs.textContent = `${m.scores[0]} : ${m.scores[1]}`;
+    if (rl) rl.textContent = `ROUND ${m.round}`;
+  }
   // 阳光显示（究极太阳神）：P1 左上体力条下方、P2/CPU2 右上体力条下方；阳光>0才显示。
   // 斗蛐蛐跟随模式只显示跟随角色的阳光，自由移动显示双方
   const cam = state.renderer ? state.renderer.cricketCam : 'free';
@@ -642,6 +703,15 @@ function setupTouch() {
 function showResult(won: boolean) {
   const m = state.match;
   const title = $('result-title'), sub = $('result-sub');
+  if (state.mode === 'melee') {
+    const w = m.winner >= 0 ? m.players[m.winner] : null;
+    const ci = w && state.meleeCfg ? state.meleeCfg.list[w.i]?.char : undefined;
+    const name = w ? `CPU${w.i + 1}·${ci != null ? CHARACTERS[ci].name : ''}` : '无人';
+    if (title) { title.textContent = `${name} 获胜`; title.style.color = '#ffd27a'; }
+    if (sub) sub.textContent = `${m.melee}人大混战`;
+    show('result');
+    return;
+  }
   if (state.mode === 'cricket') {
     const n1 = $('name-p1'), n2 = $('name-p2');
     const winnerName = m.winner === 0 ? (n1 ? n1.textContent : 'CPU1') : (n2 ? n2.textContent : 'CPU2');
@@ -705,6 +775,31 @@ function startGame(hostChar: number, hostSkin: number, guestChar: number, guestS
 }
 
 /* ---------------- 单机模式 ---------------- */
+/** 大混战：N个CPU自由混战（3倍地图、随机出生、剩1人获胜） */
+function startMelee() {
+  const cfg = state.meleeCfg!;
+  state.mode = 'melee';
+  state.localIndex = 0;
+  const weapons = cfg.list.map(({ char }) => CHARACTERS[char].weapon);
+  state.match = createMatch(Date.now() & 0xffff, weapons, { melee: cfg.count });
+  state.finished = false;
+  state.acc = 0;
+  state.snaps = [];
+  state.match.cpuDiffs = cfg.list.map(({ diff }) => resolveDiff(diff));
+  const r = state.renderer!;
+  r.camInit = false;
+  r.cricket = true;      // 启用自由相机（WASD平移+滚轮缩放）
+  r.cricketCam = 'free'; // 大混战默认自由观战
+  r.freeZoom = 1;
+  const rb = $('room-badge'), pb = $('ping-badge');
+  if (rb) rb.textContent = `MELEE ×${cfg.count}`;
+  if (pb) pb.textContent = '-- ms';
+  const cc = $('cam-ctrl');
+  if (cc) cc.style.display = 'none';
+  show('hud');
+  startLoop();
+}
+
 function startCricket() {
   const { c1, d1, c2, d2 } = state.cricketCfg!;
   state.mode = 'cricket';
@@ -717,14 +812,14 @@ function startCricket() {
   if (rb) rb.textContent = 'CRICKET';
   if (pb) pb.textContent = '-- ms';
   startGame(c1, s1, c2, s2);
-  state.match.cpuDiffs = [d1, d2];
+  state.match.cpuDiffs = [resolveDiff(d1), resolveDiff(d2)];
 }
 
 function startPractice(cpuChar: number, cpuDiff: string) {
   state.mode = 'practice';
   state.localIndex = 0;
   if (!Number.isInteger(cpuChar)) cpuChar = Math.floor(Math.random() * CHARACTERS.length);
-  if (cpuDiff !== 'normal' && cpuDiff !== 'inferno') cpuDiff = 'hard';
+  cpuDiff = resolveDiff(cpuDiff);
   const cpuSkin = Math.floor(Math.random() * CHARACTERS[cpuChar].skins.length);
   const n1 = $('name-p1'), n2 = $('name-p2'), rb = $('room-badge'), pb = $('ping-badge');
   if (n1) n1.textContent = 'YOU';
@@ -1025,6 +1120,7 @@ export function initGame(canvas: HTMLCanvasElement, shellCb: GameShell): GameApi
     startPractice(cpuChar: number, cpuDiff: string) { startPractice(cpuChar, cpuDiff); },
     startDummy() { startDummy(); },
     startCricket(cfg: CricketCfg) { state.cricketCfg = cfg; startCricket(); },
+    startMelee(cfg: MeleeCfg) { state.meleeCfg = cfg; startMelee(); },
     hostRoom,
     guestJoin,
     cleanupToMenu,

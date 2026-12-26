@@ -1,5 +1,5 @@
 // 平衡性调整回归测试：樱桃E/Q冷却与强化E、云杉E减Q冷却、狙击AI视野130%、猫尾草僚机0.15s间隔
-import { createMatch, stepMatch, aiInput, DT, BULLET_TYPES, MAX_HP } from '../src/game/sim.ts';
+import { createMatch, stepMatch, aiInput, DT, BULLET_TYPES, MAX_HP, ARENA, PLATFORMS } from '../src/game/sim.ts';
 import { CHARACTERS } from '../src/game/chars.ts';
 
 let fail = 0;
@@ -315,6 +315,39 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   // 光圈到1000消散：推进至全部超时
   for (let t = 0; t < 60 * 14; t++) stepMatch(m2, [{}, {}]);
   ok(m2.auras.length === 0 && me2.qStateT === 0, `光圈扩至1000消散、特殊状态8秒结束（剩${m2.auras.length}圈，qState=${me2.qStateT}）`);
+}
+
+// ===== 场景7：大混战（3人FFA）+ AI行为 =====
+{
+  const m = createMatch(120, [CHARACTERS[1].weapon, CHARACTERS[0].weapon, CHARACTERS[2].weapon], { melee: 3 });
+  ok(m.players.length === 3 && m.melee === 3, `大混战3名CPU（实际${m.players.length}，melee=${m.melee}）`);
+  ok(ARENA.w === 3200 * 3 && ARENA.ground === 1720 * 3, `地图3倍（w=${ARENA.w}，ground=${ARENA.ground}）`);
+  ok(PLATFORMS.length > 21 * 3, `平台数量更多（${PLATFORMS.length}条）`);
+  const xs = m.players.map((p) => p.x);
+  ok(xs.every((x) => x > 0 && x < ARENA.w), `CPU随机出生在场内（${xs.map((x) => x.toFixed(0)).join(',')}）`);
+  ok(Math.abs(xs[0] - xs[1]) > 100 && Math.abs(xs[1] - xs[2]) > 100, `出生点互不重叠`);
+  // 全AI混战：推进后有人掉血（索敌最近+战斗发生）
+  const hp0 = m.players.map((p) => p.hp);
+  for (let t = 0; t < 60 * 20 && m.players.every((p, i) => p.hp === hp0[i]); t++) {
+    stepMatch(m, m.players.map((p) => aiInput(m, p)));
+  }
+  ok(m.players.some((p, i) => p.hp < hp0[i]) || m.players.some((p) => p.dead), `混战发生伤害（20秒内）`);
+  // FFA判定：杀死两人后 matchEnd，winner=幸存者
+  for (const i of [0, 1]) { m.players[i].hp = 0; m.players[i].dead = true; }
+  m.phase = 'fight';
+  stepMatch(m, m.players.map((p) => aiInput(m, p)));
+  ok(m.phase === 'matchEnd' && m.winner === 2, `剩1人即结束（phase=${m.phase}，winner=${m.winner}）`);
+  // 恢复标准地图：创建双人对局后 ARENA 回到标准值
+  const m2 = createMatch(121, [CHARACTERS[1].weapon, { type: 'none' }]);
+  ok(ARENA.w === 3200 && ARENA.ground === 1720, `双人模式恢复标准地图（w=${ARENA.w}）`);
+  ok(m2.players.length === 2 && !m2.melee, `双人模式2玩家`);
+  // AI毁灭菇Q：冷却好即备射（无需接近敌人）；反应延迟最多0.7秒，多推1秒
+  const m3 = createMatch(122, [CHARACTERS[1].weapon, CHARACTERS[0].weapon]);
+  for (let t = 0; t < 200; t++) stepMatch(m3, [{}, {}]);
+  const dg = m3.players[1];
+  for (let t = 0; t < 60 * 17 && dg.qCd > 0; t++) stepMatch(m3, [{}, aiInput(m3, dg)]);
+  for (let t = 0; t < 60; t++) stepMatch(m3, [{}, aiInput(m3, dg)]);
+  ok(dg.doomState > 0, `毁灭菇CPU冷却好直接释放Q（doomState=${dg.doomState?.toFixed(1)}）`);
 }
 
 console.log(fail === 0 ? '\n=== 全部通过 ===' : `\n=== ${fail} 项失败 ===`);

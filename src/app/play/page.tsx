@@ -59,6 +59,12 @@ function PlayInner() {
           d2: sp.get('d2') || 'hard',
         };
         api.startCricket(cfg);
+      } else if (mode === 'melee') {
+        const count = Math.max(3, Math.min(20, Number(sp.get('count')) || 5));
+        const chars = (sp.get('chars') || '').split(',').map((x) => Number(x) || 0);
+        const diffs = (sp.get('diffs') || '').split(',').map((x) => x || 'hard');
+        const list = Array.from({ length: count }, (_, i) => ({ char: chars[i] ?? 0, diff: diffs[i] ?? 'hard' }));
+        api.startMelee({ count, list });
       } else {
         router.replace('/');
         return;

@@ -93,7 +93,7 @@ export const constants = {
     threatWindowSec: 1.2,                  // 来弹预测窗口
     dodgeActSec: 0.35, dodgeCd: 0.6,       // 躲避执行/冷却
     chaseDelta: 100,                       // 追赶/远离的瞬移阈值
-    selfblastRange: 380,                   // 自爆型Q的触发距离
+    retargetSec: 2,                        // CPU重新索敌周期（索敌最近的敌人，每2秒重索一次）
     dashCd: { normal: 3, hard: 2, inferno: 1.5, jitter: 0.2 }, // CPU闪避冷却 ±20%
     // CPU 行动前反应延迟表（秒）：普攻/E/Q/闪避
     delays: {
@@ -198,6 +198,14 @@ export const constants = {
       { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
       { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
     ],
+  },
+
+  /* ---------------- 大混战 ---------------- */
+  melee: {
+    arenaMul: 3,          // 地图为当前地图的3倍（宽高与地面同比例）
+    minCpus: 3, maxCpus: 20, // 可选CPU数量范围
+    spawnGap: 320,        // 随机出生点的最小间距（避免出生重叠）
+    extraPlatformRows: 2, // 在3段标准平台之外额外加密的平台行数
   },
 
   /* ---------------- 渲染 / 相机 / 引擎 UI ---------------- */

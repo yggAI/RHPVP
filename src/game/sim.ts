@@ -20,9 +20,67 @@ import { constants } from '../lib/constants.ts';
 const G = constants.game;
 const CH = constants.characters;
 
-export const ARENA = G.arena; // 4倍面积：宽高各为原来的2倍，视野(1600x900)由相机负责
+export const ARENA: { w: number; h: number; ground: number } = { ...G.arena }; // 可变副本：大混战模式临时放大3倍，恢复时写回标准值
 export const TICK_RATE = G.tickRate;
 export const DT = 1 / TICK_RATE;
+
+/** 标准地图尺寸/平台快照：大混战切换 3 倍地图，双人模式恢复标准 */
+const BASE_ARENA = { ...G.arena };
+const BASE_PLATFORMS: Platform[] = (G.platforms as unknown as Platform[]).map((p) => ({ ...p }));
+let meleeArenaActive = false;
+
+/** 大混战地图：宽高与地面放大3倍；平台 = 标准平台横向铺3段 + 段间衔接处加密平台 */
+function buildMeleeArena() {
+  const M = constants.melee;
+  ARENA.w = BASE_ARENA.w * M.arenaMul;
+  ARENA.h = BASE_ARENA.h * M.arenaMul;
+  ARENA.ground = BASE_ARENA.ground * M.arenaMul;
+  const list: Platform[] = [];
+  const segW = BASE_ARENA.w;
+  for (let s = 0; s < M.arenaMul; s++) {
+    const ox = s * segW;
+    for (const p of BASE_PLATFORMS) {
+      list.push(p.solid
+        ? { x: ox, y: ARENA.ground, w: segW, h: p.h, solid: true } // 地面每段按新地面高度
+        : { x: p.x + ox, y: p.y, w: p.w, h: p.h, solid: p.solid });
+    }
+  }
+  // 段与段衔接处随机加密平台：3段接缝附近各铺一排高低错落的新平台
+  const rngRows = M.extraPlatformRows;
+  for (let s = 1; s < M.arenaMul; s++) {
+    const cx = s * segW;
+    for (let r = 0; r < rngRows; r++) {
+      const y = BASE_ARENA.h * (0.45 + r * 0.16);
+      list.push({ x: cx - 360 + (r % 2) * 220, y, w: 340, h: 24, solid: false });
+      list.push({ x: cx + 40 - (r % 2) * 180, y: y + 90, w: 300, h: 24, solid: false });
+    }
+  }
+  PLATFORMS.length = 0;
+  for (const p of list) PLATFORMS.push(p);
+  meleeArenaActive = true;
+}
+
+/** 恢复标准地图（双人/练习/联机） */
+function restoreBaseArena() {
+  if (!meleeArenaActive) return;
+  ARENA.w = BASE_ARENA.w; ARENA.h = BASE_ARENA.h; ARENA.ground = BASE_ARENA.ground;
+  PLATFORMS.length = 0;
+  for (const p of BASE_PLATFORMS) PLATFORMS.push(p);
+  meleeArenaActive = false;
+}
+
+/** 最近敌人索引：遍历所有存活玩家取距离最近者（双人模式等价于唯一对手）；无存活敌人返回 -1 */
+export function nearestFoeIndex(m: Match, i: number) {
+  const me = m.players[i];
+  if (!me) return i === 0 ? 1 : 0;
+  let best = -1, bd = Infinity;
+  for (const p of m.players) {
+    if (p.i === i || p.dead) continue;
+    const d = Math.hypot(p.x - me.x, p.y - me.y);
+    if (d < bd) { bd = d; best = p.i; }
+  }
+  return best;
+}
 
 // 运动学常量（本地预测已移除，仅供 sim 内部与外部参考使用）
 export const GRAVITY = G.gravity;
@@ -59,9 +117,13 @@ export const PLATFORMS: Platform[] = G.platforms as unknown as Platform[];
 
 export function createMatch(seed = 1, weapons?: WeaponDef[], opts: Record<string, any> = {}): Match {
   const rnd = mulberry32(seed);
+  const meleeCount = opts && opts.melee ? Math.max(constants.melee.minCpus, Math.min(constants.melee.maxCpus, Math.round(opts.melee))) : 0;
+  if (meleeCount >= constants.melee.minCpus) buildMeleeArena();
+  else restoreBaseArena();
+  const count = meleeCount || 2;
   const m: Match = {
     seed,
-    weapons: (Array.isArray(weapons) && weapons.length === 2 ? weapons : DEFAULT_WEAPONS).map((w) => ({
+    weapons: (Array.isArray(weapons) && weapons.length === count ? weapons : Array.from({ length: count }, () => DEFAULT_WEAPONS[0])).map((w) => ({
       type: 'auto', dmg: 8, cooldown: 0.16, bullet: 'orb', count: 1, spread: 0, ...w,
       bt: Math.max(0, BULLET_TYPES.indexOf(w.bullet || 'orb')),
       finisher: w.finisher
@@ -86,7 +148,8 @@ export function createMatch(seed = 1, weapons?: WeaponDef[], opts: Record<string
     round: 1,
     scores: [0, 0],
     winner: -1,
-    players: [makePlayer(0), makePlayer(1)],
+    melee: meleeCount >= constants.melee.minCpus ? meleeCount : 0, // 大混战人数（0=非大混战）
+    players: Array.from({ length: count }, (_, i) => makePlayer(i)),
     bullets: [],
     drones: [], // 僚机（魔法猫尾草E/Q）：{ow, x, y, state, fireT, life}
     auras: [],  // 圣光降临光圈（究极太阳神Q）：{x, y, r, ow}——向外扩散，最大半径后消散
@@ -95,6 +158,16 @@ export function createMatch(seed = 1, weapons?: WeaponDef[], opts: Record<string
     countdown: 3,
     time: 0, // 战斗阶段累计时长（木桩30秒统计窗口用）
   };
+  // 大混战：CPU随机出生在地图各个位置（分段随机保证间距），出生在地面
+  if (m.melee) {
+    const n = count, inset = G.spawn.x, span = ARENA.w - inset * 2;
+    const slots = Array.from({ length: n }, (_, i) => i).sort(() => Math.random() - 0.5);
+    for (let i = 0; i < n; i++) {
+      const p = m.players[slots[i]];
+      p.x = inset + ((i + Math.random()) / n) * span;
+      p.y = ARENA.ground;
+    }
+  }
   // 木桩模式：玩家2为僵尸火红莲木桩——不移动、不攻击、血量无限
   if (opts && opts.dummy) {
     m.dummyMode = true;
@@ -171,7 +244,7 @@ function makePlayer(i: number): Player {
 /** 应用开局冷却：E与Q各按配置 startCd 进入冷却（战斗阶段才开始计时） */
 function applyStartCd(m: Match) {
   if (m.dummyMode) return; // 木桩模式：开局技能无冷却（E/Q立即可用）
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < m.players.length; i++) {
     const w = m.weapons[i];
     const ab = w && w.ability;
     const ult = w && w.ult;
@@ -219,9 +292,9 @@ export function stepMatch(m: Match, inputs: InputState[]) {
 
   if (m.phase === 'fight' || m.phase === 'countdown' || m.phase === 'roundEnd') {
     if (m.phase === 'fight') m.time += DT;
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < m.players.length; i++) {
       const p = m.players[i];
-      const inp = m.phase === 'fight' ? inputs[i] : { left: false, right: false, jump: false, shoot: false };
+      const inp = (m.phase === 'fight' && inputs[i]) ? inputs[i] : { left: false, right: false, jump: false, shoot: false };
       stepPlayer(m, p, inp);
     }
     stepSun(m);     // 阳光系统（究极太阳神）：自动获取 + 光圈推进与碰撞
@@ -241,7 +314,7 @@ function addSun(m: Match, p: Player, n: number) {
 
 /** 阳光系统（究极太阳神）：每3秒自动获得阳光；Q特殊状态光圈扩散/碰撞/伤害 */
 function stepSun(m: Match) {
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < m.players.length; i++) {
     const p = m.players[i];
     const w = m.weapons[i];
     if (!w || !w.sun || p.dead) continue;
@@ -269,14 +342,15 @@ function stepSun(m: Match) {
     const a = m.auras[k];
     a.r += spd * DT;
     if (a.r >= A.auraMax) { m.auras.splice(k, 1); continue; }
-    // 敌人碰到光圈边缘：每帧50伤害 + 施放者获得5阳光（特殊状态翻倍为10）
-    const foe = m.players[1 - a.ow];
-    if (foe && !foe.dead) {
+    // 敌人碰到光圈边缘：每帧50伤害 + 施放者获得5阳光（特殊状态翻倍为10）；任意敌人（大混战全员）
+    const ow = m.players[a.ow];
+    for (const foe of m.players) {
+      if (foe.i === a.ow || foe.dead) continue;
       const d = Math.hypot(foe.x - a.x, (foe.y - G.ringRadius) - a.y);
       if (Math.abs(d - a.r) <= G.hitbox.halfWidth + A.auraWidth) {
         dealDamage(m, foe, A.auraDmg); // 应用受伤减免
         foe.hurtTimer = G.hurt.tick;   // 持续tick类僵直
-        addSun(m, m.players[a.ow], A.auraSunGain);
+        if (ow) addSun(m, ow, A.auraSunGain);
       }
     }
   }
@@ -657,9 +731,8 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       // 究极杨桃：五向星扇（按冷却自动连发，与auto相同按住即射）；完全冰冻中不能攻击
       if (inp.shoot && p.shootCd <= 0 && !frozen) {
         // 敌人在【杨桃磁场】内：普攻冷却降为 fieldCooldown(0.5秒)，否则正常 cooldown(1秒)
-        const foe = m.players[1 - p.i];
-        const foeInField = !!(foe && !foe.dead && (p.magT || 0) > 0
-          && Math.hypot(foe.x - p.x, foe.y - p.y) <= (p.magR || G.magnet.defaultRadius));
+        const foeInField = m.players.some((f) => f.i !== p.i && !f.dead && (p.magT || 0) > 0
+          && Math.hypot(f.x - p.x, f.y - p.y) <= (p.magR || G.magnet.defaultRadius));
         p.shootCd = foeInField ? (w.fieldCooldown || w.cooldown) : w.cooldown;
         fireStarFan(m, p, w);
       }
@@ -716,8 +789,8 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         p.lockAnim -= DT;
         if (p.lockAnim <= 0) {
           p.lockAnim = 0;
-          const foe = m.players[1 - p.i];
-          if (!foe.dead) {
+          const foe = m.players[nearestFoeIndex(m, p.i)] || m.players[1 - p.i];
+          if (foe && !foe.dead) {
             dealDamage(m, foe, ab.dmg || G.lock.dmg); // 应用受伤减免
             cattailHit(m, p);
             foe.hurtTimer = G.hurt.hit;
@@ -899,7 +972,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.qBuf = 0;
         p.qCd = ult.cooldown || CH.ultimatespruce.ult.cooldown;
-        const foe = m.players[1 - p.i];
+        const foe = m.players[nearestFoeIndex(m, p.i)] || m.players[1 - p.i];
         const sx = p.x, sy = p.y - RING_R;
         let vx = p.facing * BULLET_SPEED, vy = 0;
         if (foe && !foe.dead) {
@@ -985,7 +1058,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       }
     } else if (p.qBuf > 0 && ult && p.qCharges >= ult.minCharges && p.qLockT <= 0 && p.qLockAnim <= 0 && !frozen) { // 完全冰冻中不能攻击
       p.qBuf = 0;
-      const foe = m.players[1 - p.i];
+      const foe = m.players[nearestFoeIndex(m, p.i)] || m.players[1 - p.i];
       if (foe && !foe.dead) {
         p.qDmg = p.qCharges * ult.dmgPerCharge + ult.offset; // 充能层数*3500-1000
         p.qCharges = 0;
@@ -1019,7 +1092,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       p.qLockAnim -= DT;
       if (p.qLockAnim <= 0) {
         p.qLockAnim = 0;
-        const foe = m.players[1 - p.i];
+        const foe = m.players[nearestFoeIndex(m, p.i)] || m.players[1 - p.i];
         if (foe && !foe.dead && p.qDmg > 0) {
           dealDamage(m, foe, p.qDmg); // 应用受伤减免
           cattailHit(m, p);
@@ -1038,9 +1111,9 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
     p.magTick -= DT;
     if (p.magTick <= 0) {
       p.magTick += G.magnet.tickSec; // 余量累加：抵消DT浮点漂移，保证精确每0.1秒一跳
-      const foe2 = m.players[1 - p.i];
-      if (foe2 && !foe2.dead) {
-        const cx = p.x, cy = p.y - 34.75;
+      const cx = p.x, cy = p.y - 34.75;
+      for (const foe2 of m.players) {
+        if (foe2.i === p.i || foe2.dead) continue;
         const nx = Math.max(foe2.x - PW, Math.min(cx, foe2.x + PW));
         const ny = Math.max(foe2.y - PH, Math.min(cy, foe2.y));
         const dx = cx - nx, dy = cy - ny;
@@ -1215,7 +1288,7 @@ function stepBullets(m: Match) {
     // 究极杨桃星弹制导：【追踪子弹】150像素索敌（普攻星弹与流星散射弹均适用）；
     // 普攻星弹另有两段速度：0.5倍弹速飞0.3秒→指向主人当前鼠标方向并加速（aimSpdMul倍弹速）
     if (b.phaseT != null || b.track) {
-      const foeS = m.players[1 - b.owner];
+      const foeS = m.players[nearestFoeIndex(m, b.owner)] || m.players[1 - b.owner];
       let sp;
       if (b.phaseT != null) {
         b.phaseT -= DT;
@@ -1259,7 +1332,7 @@ function stepBullets(m: Match) {
     // track：自身半径75像素内有敌人则转向追踪；trackAlways：全程追踪（Q）
     if (b.tick) {
       b.tickT = Math.max(0, (b.tickT || 0) - DT);
-      const foe = m.players[1 - b.owner];
+      const foe = m.players[nearestFoeIndex(m, b.owner)] || m.players[1 - b.owner];
       const sp = Math.hypot(b.vx, b.vy) || BULLET_SPEED;
       if (foe && !foe.dead) {
         const cx = foe.x, cy = foe.y - 31.5; // 判定框中心
@@ -1422,6 +1495,16 @@ function starMeteorBlast(m: Match, x: number, y: number, owner: number, b: Bulle
 
 function checkRoundEnd(m: Match) {
   if (m.phase !== 'fight') return;
+  if (m.melee) {
+    // 大混战：剩1名存活CPU即获胜（单局定胜负，无回合）
+    const alive = m.players.filter((p) => !p.dead && p.hp > 0);
+    if (alive.length <= 1) {
+      const w = alive[0];
+      m.winner = w ? w.i : -1;
+      m.phase = 'matchEnd';
+    }
+    return;
+  }
   const [a, b] = m.players;
   const aDown = (a.hp <= 0 || a.dead) && !a.dummy; // 木桩无限血：永不判定倒下
   const bDown = (b.hp <= 0 || b.dead) && !b.dummy;
@@ -1479,7 +1562,14 @@ export function snapshot(m: Match) {
 
 /* ---------------- practice AI ---------------- */
 export function aiInput(m, me) {
-  const foe = m.players[1 - me.i];
+  // 索敌最近的敌人，每2秒重新索敌一次（目标死亡立即重索；双人模式唯一对手等价于最近敌人）
+  me.aiRetargetT = Math.max(0, (me.aiRetargetT || 0) - DT);
+  if (me.aiTarget == null || me.aiRetargetT <= 0 || !m.players[me.aiTarget] || m.players[me.aiTarget].dead) {
+    const idx = nearestFoeIndex(m, me.i);
+    me.aiTarget = idx >= 0 ? idx : (me.i === 0 ? 1 : 0);
+    me.aiRetargetT = constants.ai.retargetSec;
+  }
+  const foe = m.players[me.aiTarget] || m.players[1 - me.i];
   const dx = foe.x - me.x;
   const dy = foe.y - me.y;
   const inp: InputState = { left: false, right: false, jump: false, shoot: false, ability: false, q: false, dodge: false, mx: foe.x, my: foe.y - 34.75 };
@@ -1592,9 +1682,11 @@ export function aiInput(m, me) {
   me.abDelay = Math.max(0, (me.abDelay || 0) - DT);
   // E寒霜回涌（究极杉叶）：攒够300能量或血量低于40%且有能量时才施放（避免0能量空放浪费冷却）
   const healReady = kind === 'heal' && ((me.energy || 0) >= 300 || ((me.energy || 0) > 0 && me.hp < MAX_HP * 0.4));
+  // E天降神光（究极太阳神）：阳光>=消耗(150)且看到敌人才施放（E无冷却，避免浪费阳光空放）
+  const sunReady = kind === 'sunmeteorE' && (me.sun || 0) >= ((ab.ability && ab.ability.cost) || CH.solarcabbage.sun.costE) && canSee;
   // 冻结期间不备射（同上，避免解冻后E永远施放不出）
-  const abReady = ab && ab.ability && (canSee || kind === 'lock' || healReady) && me.abilityCd <= 0
-    && (kind !== 'heal' || healReady) && me.fzT <= 0;
+  const abReady = ab && ab.ability && (canSee || kind === 'lock' || healReady || sunReady) && me.abilityCd <= 0
+    && (kind !== 'heal' || healReady) && (kind !== 'sunmeteorE' || sunReady) && me.fzT <= 0;
   if (!abReady) {
     me.abPend = false;
     me.abDelay = 0;
@@ -1604,10 +1696,10 @@ export function aiInput(m, me) {
   }
   // Q大招：新星冷却好即备射；充能型充能足够即备射；出手前随机延迟：普通0.2~0.7s、困难0.2~0.5s、炼狱无
   me.qDelay = Math.max(0, (me.qDelay || 0) - DT);
-  // Q备射条件：新星/永冻霜叶/杨桃流星/重型橄榄弹冷却好即备射；自爆型敌人进入爆炸半径(400)内；充能型充能足够
+  // Q备射条件：新星/永冻霜叶/杨桃流星/重型橄榄弹/圣光降临冷却好即备射；
+  // 自爆型（毁灭菇机枪射手）Q冷却好也直接备射（无需接近敌人——释放位置在自身处）；充能型充能足够
   // 冻结期间不备射（同上，避免解冻后Q永远施放不出）
-  const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' || ab.ult.kind === 'dronstate' || ab.ult.kind === 'sweepq' || ab.ult.kind === 'bigshot' || ab.ult.kind === 'sunstate' ? (me.qCd || 0) <= 0
-    : ab.ult.kind === 'selfblast' ? Math.hypot(dx, dy) < constants.ai.selfblastRange
+  const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' || ab.ult.kind === 'dronstate' || ab.ult.kind === 'sweepq' || ab.ult.kind === 'bigshot' || ab.ult.kind === 'sunstate' || ab.ult.kind === 'selfblast' ? (me.qCd || 0) <= 0
     : me.qCharges >= ab.ult.minCharges);
   if (!qReady) {
     me.qPend = false;

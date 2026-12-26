@@ -182,7 +182,9 @@ export class Renderer {
     const ctx = this.ctx;
     // 视野倍率：狙击豌豆（ai.visionMul=1.3）取景窗口放大30%，scale 相应缩小（同屏显示更多世界）；
     // 平滑过渡避免选角/回合重置时的画面突变。scale/offX/offY 每帧更新——鼠标→世界坐标换算（engine）自动跟随
-    this.visionZoom += ((this.visionMul || 1) - this.visionZoom) * Math.min(1, dt * U.visionZoomLerp);
+    // 自由观战（斗蛐蛐自由移动/大混战）：鼠标滚轮缩放视野（freeZoom 0.4~3，上滚放大视野）
+    const zoomTarget = (this.visionMul || 1) * (this.cricket && this.cricketCam === 'free' ? (this.freeZoom || 1) : 1);
+    this.visionZoom += (zoomTarget - this.visionZoom) * Math.min(1, dt * U.visionZoomLerp);
     const vw = (this.vw = VIEW_W * this.visionZoom);
     const vh = (this.vh = VIEW_H * this.visionZoom);
     this.scale = Math.min(this.canvas.width / vw, this.canvas.height / vh);

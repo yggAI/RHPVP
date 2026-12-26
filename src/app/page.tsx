@@ -74,6 +74,7 @@ function MenuInner() {
                 <Link id="btn-practice" href="/practice" className="g-btn">单人练习</Link>
                 <button id="btn-dummy" className="g-btn" onClick={() => router.push('/play?mode=dummy')}>木桩模式</button>
                 <Link id="btn-cricket" href="/cricket" className="g-btn">斗蛐蛐</Link>
+                <Link id="btn-melee" href="/melee" className="g-btn">大混战</Link>
                 <Link id="btn-settings" href="/settings" className="g-btn">设置</Link>
                 <div className="g-join-row">
                   <input

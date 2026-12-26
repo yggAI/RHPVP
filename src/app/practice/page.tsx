@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { CHARACTERS } from '@/game/chars';
 import StageScaler from '@/components/game/StageScaler';
 
-const DIFFS: Array<[string, string]> = [['普通', 'normal'], ['困难', 'hard'], ['炼狱', 'inferno']];
+const DIFFS: Array<[string, string]> = [['普通', 'normal'], ['困难', 'hard'], ['炼狱', 'inferno'], ['随机', 'random']];
 
 const randomChar = () => Math.floor(Math.random() * CHARACTERS.length);
 
