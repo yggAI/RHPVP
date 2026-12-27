@@ -76,6 +76,7 @@ function restoreBaseArena() {
 
 /** 最近敌人索引：遍历所有存活玩家取距离最近者（双人模式等价于唯一对手）；无存活敌人返回 -1 */
 export function nearestFoeIndex(m: Match, i: number) {
+  if (m.br != null && i !== m.br.prey) return m.br.prey; // 大逃杀：追捕者只索敌猎物（不互相索敌）
   const me = m.players[i];
   if (!me) return i === 0 ? 1 : 0;
   let best = -1, bd = Infinity;
@@ -162,7 +163,8 @@ export function createMatch(seed = 1, weapons?: WeaponDef[], opts: Record<string
     round: 1,
     scores: [0, 0],
     winner: -1,
-    melee: meleeCount >= constants.melee.minCpus ? meleeCount : 0, // 大混战人数（0=非大混战）
+    melee: meleeCount >= constants.melee.minCpus ? meleeCount : 0, // 大混战/大逃杀人数（0=非大混战）
+    br: (opts && opts.br) || null, // 大逃杀：{ prey: 猎物索引, dmgMul: 猎物伤害倍率 }
     players: Array.from({ length: count }, (_, i) => makePlayer(i)),
     bullets: [],
     drones: [], // 僚机（魔法猫尾草E/Q）：{ow, x, y, state, fireT, life}
@@ -201,6 +203,7 @@ function makePlayer(i: number): Player {
     vx: 0,
     vy: 0,
     hp: MAX_HP,
+    hpMax: MAX_HP, // 血量上限（大逃杀猎物=1.5N倍）
     stam: STAM_MAX, // 体力：闪避消耗，0.1秒恢复1点
     facing: i === 0 ? 1 : -1,
     onGround: true,
@@ -364,9 +367,10 @@ function stepSun(m: Match) {
     const ow = m.players[a.ow];
     for (const foe of m.players) {
       if (foe.i === a.ow || foe.dead) continue;
+      if (m.br != null && a.ow !== m.br.prey && foe.i !== m.br.prey) continue; // 大逃杀：追捕者间互不作用
       const d = Math.hypot(foe.x - a.x, (foe.y - G.ringRadius) - a.y);
       if (Math.abs(d - a.r) <= G.hitbox.halfWidth + A.auraWidth) {
-        dealDamage(m, foe, A.auraDmg); // 应用受伤减免
+        dealDamage(m, foe, A.auraDmg, a.ow); // 应用受伤减免
         foe.hurtTimer = G.hurt.tick;   // 持续tick类僵直
         if (ow) addSun(m, ow, A.auraSunGain);
       }
@@ -812,7 +816,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
           const foe = m.players[p.lockTarget != null ? p.lockTarget : aimFoeIndex(m, p)] || m.players[1 - p.i];
           p.lockTarget = null;
           if (foe && !foe.dead) {
-            dealDamage(m, foe, ab.dmg || G.lock.dmg); // 应用受伤减免
+            dealDamage(m, foe, ab.dmg || G.lock.dmg, p.i); // 应用受伤减免
             cattailHit(m, p);
             foe.hurtTimer = G.hurt.hit;
             p.qCharges++; // E命中积攒1点Q充能
@@ -832,7 +836,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         p.qCd = Math.max(0, (p.qCd || 0) - qCut); // 剩余冷却降为负数则取0（立刻冷却完成）
         if (amt > 0) {
           p.energy = 0;
-          p.hp = Math.min(MAX_HP, p.hp + amt);
+          p.hp = Math.min(p.hpMax || MAX_HP, p.hp + amt);
           m.fx.push({ t: 'heal', x: p.x, y: p.y - 34.75, dir: 0 });
         }
       }
@@ -1118,7 +1122,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         const foe = m.players[p.qLockTarget != null ? p.qLockTarget : aimFoeIndex(m, p)] || m.players[1 - p.i];
         p.qLockTarget = null;
         if (foe && !foe.dead && p.qDmg > 0) {
-          dealDamage(m, foe, p.qDmg); // 应用受伤减免
+          dealDamage(m, foe, p.qDmg, p.i); // 应用受伤减免
           cattailHit(m, p);
           foe.hurtTimer = G.hurt.hit;
           m.fx.push({ t: 'lockhit', x: foe.x, y: foe.y - 34.75, dir: 0 });
@@ -1144,7 +1148,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         const mr = p.magR || 600;
         if (dx * dx + dy * dy <= mr * mr) {
           const magDmg = (w.ability && w.ability.tickDmg) || G.magnet.defaultTickDmg;
-          dealDamage(m, foe2, magDmg); // 应用受伤减免
+          dealDamage(m, foe2, magDmg, p.i); // 应用受伤减免
           cattailHit(m, p);
           foe2.hurtTimer = G.hurt.tick;
           m.fx.push({ t: 'magtick', x: foe2.x, y: foe2.y - 34.75, dir: 0 });
@@ -1169,7 +1173,12 @@ function recordDummy(m: Match, target: Player, dmg: number) {
 
 /** 统一伤害结算：应用受伤减免（究极黑橄榄E期间 dmgRed=0.5 → 实际伤害×50%），并记录木桩统计。
  * 所有对敌人的直接伤害都应经此函数（击退为位移不在此列）。 */
-function dealDamage(m: Match, target: Player, dmg: number) {
+function dealDamage(m: Match, target: Player, dmg: number, srcI?: number) {
+  if (m.br != null && srcI != null) {
+    const prey = m.br.prey;
+    if (srcI !== prey && target.i !== prey) return 0; // 追捕者之间：不造成伤害
+    if (srcI === prey) dmg *= m.br.dmgMul || 1; // 猎物伤害×N
+  }
   const real = Math.max(0, Math.round(dmg * (target.dmgRed || 1)));
   target.hp = Math.max(0, target.hp - real);
   recordDummy(m, target, real);
@@ -1371,7 +1380,7 @@ function stepBullets(m: Match) {
         const ddx = b.x - nx, ddy = b.y - ny;
         if (ddx * ddx + ddy * ddy <= cr * cr && b.tickT <= 0) {
           b.tickT += b.tick; // 余量累加：抵消DT浮点漂移，保证精确每0.1秒一跳
-          dealDamage(m, foe, b.dmg); // 应用受伤减免
+          dealDamage(m, foe, b.dmg, b.owner); // 应用受伤减免
           cattailHit(m, m.players[b.owner], b);
           foe.hurtTimer = G.hurt.tick;
           foe.fz = (foe.fz || 0) + (b.freezeAdd || G.spruce.freezeAdd); // 每0.1秒+5冻结值
@@ -1408,11 +1417,12 @@ function stepBullets(m: Match) {
         if ((b.hitT || 0) > 0) b.hitT -= DT / n; // 分段推进按比例递减
         for (const p of m.players) {
           if (p.dead || p.i === b.owner) continue;
+          if (m.br != null && b.owner !== m.br.prey && p.i !== m.br.prey) continue; // 大逃杀：追捕者的子弹不阻挡/不伤其他追捕者
           if ((b.hitT || 0) > 0) break; // 命中冷却中：跳过全部敌人判定
           if (b.x + br > p.x - PW && b.x - br < p.x + PW && b.y + br > p.y - PH && b.y - br < p.y) {
             if (b.shell) {
               // 毁灭菇弹：命中造成1800伤害（同普通命中：击退+受击闪白），并触发[毁灭菇爆炸]
-              dealDamage(m, p, b.dmg); // 应用受伤减免并记录木桩统计
+              dealDamage(m, p, b.dmg, b.owner); // 应用受伤减免并记录木桩统计
               cattailHit(m, m.players[b.owner], b);
               p.hurtTimer = G.hurt.hit;
               if (!p.dummy) { p.vx += Math.sign(b.vx) * G.knockback.impulse; p.vy = Math.min(p.vy, G.knockback.lift); } // 木桩不移动：免击退
@@ -1427,7 +1437,7 @@ function stepBullets(m: Match) {
                 const mr = ow0.magR || 600;
                 if (Math.hypot(p.x - ow0.x, p.y - ow0.y) <= mr) hitDmg = b.dmg * constants.game.star.dmgMul;
               }
-              dealDamage(m, p, hitDmg); // 应用受伤减免并记录木桩统计
+              dealDamage(m, p, hitDmg, b.owner); // 应用受伤减免并记录木桩统计
               cattailHit(m, m.players[b.owner], b);
               p.hurtTimer = G.hurt.hit;
               if (b.sunGain) addSun(m, m.players[b.owner], b.sunGain); // 阳光卷心菜子弹命中敌人获得阳光
@@ -1471,12 +1481,12 @@ function doomBlast(m: Match, x: number, y: number, owner: number) {
   const R = G.doom.blastRadius, DMG = G.doom.blastDmg;
   for (const p of m.players) {
     if (p.i === owner || p.dead) continue;
-    // 圆与敌人判定框相交：圆心到判定框最近点距离 ≤ R
+    if (m.br != null && owner !== m.br.prey && p.i !== m.br.prey) continue; // 大逃杀：追捕者爆炸不伤其他追捕者
     const cx = Math.max(p.x - PW, Math.min(x, p.x + PW));
     const cy = Math.max(p.y - PH, Math.min(y, p.y));
     const dx = x - cx, dy = y - cy;
     if (dx * dx + dy * dy <= R * R) {
-      dealDamage(m, p, DMG); // 应用受伤减免
+      dealDamage(m, p, DMG, owner); // 应用受伤减免
       cattailHit(m, m.players[owner]);
       p.hurtTimer = G.hurt.hit;
       m.fx.push({ t: 'hit', x: p.x, y: p.y - 34.75, dir: Math.sign(p.x - x) || 0 });
@@ -1493,7 +1503,7 @@ function starMeteorBlast(m: Match, x: number, y: number, owner: number, b: Bulle
     const cy = Math.max(p.y - PH, Math.min(y, p.y));
     const dx = x - cx, dy = y - cy;
     if (dx * dx + dy * dy <= b.blastR * b.blastR) {
-      dealDamage(m, p, b.blastDmg); // 应用受伤减免
+      dealDamage(m, p, b.blastDmg, owner); // 应用受伤减免
       cattailHit(m, m.players[b.owner], b);
       p.hurtTimer = G.hurt.hit;
       m.fx.push({ t: 'hit', x: p.x, y: p.y - 34.75, dir: Math.sign(p.x - x) || 0 });
@@ -1535,6 +1545,14 @@ function checkRoundEnd(m: Match) {
         const w = m.players[m.winner >= 0 ? m.winner : 0];
         m.fx.push({ t: 'ko', x: p.x, y: p.y, dir: w ? Math.sign(w.x - p.x) || 1 : 1 });
       }
+    }
+    if (m.br != null) {
+      // 大逃杀：猎物死亡→追捕者胜（winner=-2）；全部追捕者死亡→猎物胜
+      const prey = m.players[m.br.prey];
+      const huntersAlive = m.players.some((p) => p.i !== m.br.prey && !p.dead && p.hp > 0);
+      if (!huntersAlive) { m.winner = m.br.prey; m.phase = 'matchEnd'; }
+      else if (prey.dead || prey.hp <= 0) { m.winner = -2; m.phase = 'matchEnd'; }
+      return;
     }
     const alive = m.players.filter((p) => !p.dead && p.hp > 0);
     if (alive.length <= 1) {
@@ -1581,7 +1599,7 @@ export function snapshot(m: Match) {
     p: m.players.map((p) => ({
       x: Math.round(p.x), y: Math.round(p.y),
       vx: Math.round(p.vx), vy: Math.round(p.vy),
-      hp: p.hp, sm: Math.round(p.stam), f: p.facing, og: p.onGround ? 1 : 0,
+      hp: p.hp, hm: p.hpMax || MAX_HP, sm: Math.round(p.stam), f: p.facing, og: p.onGround ? 1 : 0,
       inv: p.hurtTimer > 0 ? 1 : 0, k: Math.round(p.kick * 100) / 100,
       e: Math.round(p.abilityCd * 10) / 10,
       qd: Math.round((p.qCd || 0) * 10) / 10, // Q冷却（樱桃新星）；狙击充能型Q仍走 qc
@@ -1730,7 +1748,7 @@ export function aiInput(m, me) {
   // 施放前随机反应延迟：普通0.2~0.7s、困难0.1~0.4s、炼狱无
   me.abDelay = Math.max(0, (me.abDelay || 0) - DT);
   // E寒霜回涌（究极杉叶）：攒够300能量或血量低于40%且有能量时才施放（避免0能量空放浪费冷却）
-  const healReady = kind === 'heal' && ((me.energy || 0) >= 300 || ((me.energy || 0) > 0 && me.hp < MAX_HP * 0.4));
+  const healReady = kind === 'heal' && ((me.energy || 0) >= 300 || ((me.energy || 0) > 0 && me.hp < (me.hpMax || MAX_HP) * 0.4));
   // E天降神光（究极太阳神）：每0.25秒检测一次，阳光>=消耗(150)且看到敌人才施放（E无冷却，避免浪费阳光空放）
   me.sunCheckT = Math.max(0, (me.sunCheckT == null ? 0 : me.sunCheckT) - DT);
   let sunReady = false;

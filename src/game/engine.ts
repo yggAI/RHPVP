@@ -32,6 +32,11 @@ export interface GameShell {
 
 export interface CricketCfg { c1: number; d1: string; c2: number; d2: string }
 export interface MeleeCfg { count: number; list: Array<{ char: number; diff: string }>; player?: { char: number } | null }
+export interface BrCfg {
+  n: number; // 追捕者数量（2-20）
+  hunters: Array<{ char: number; diff: string }>;
+  prey: { char: number; diff?: string; player?: boolean }; // 猎物（玩家或CPU）
+}
 
 /** 难度解析：'random' 随机抽取 normal/hard/inferno；未知值回退 hard */
 function resolveDiff(d: string) {
@@ -48,6 +53,7 @@ export interface GameApi {
   startDummy(): void;
   startCricket(cfg: CricketCfg): void;
   startMelee(cfg: MeleeCfg): void;
+  startBr(cfg: BrCfg): void;
   /** 房主进入已创建房间（创建请求由菜单页 POST 完成，code/token 经 URL 查询参数传入） */
   hostRoom(code: string, token: string): Promise<void>;
   /** 房客加入房间（加入请求由菜单页 POST 完成，code/token 经 URL 查询参数传入） */
@@ -92,7 +98,7 @@ const input = {
         // 大混战跟随模式：按键立即切换跟随CPUn±1（循环，只切存活者）——不依赖帧循环
         if ((L || R) && !e.repeat) {
           const g = (window as any).__game;
-          if (g && g.mode === 'melee' && g.match && g.renderer && g.renderer.cricketCam !== 'free') {
+          if ((g.mode === 'melee' || g.mode === 'br') && g.match && g.renderer && g.renderer.cricketCam !== 'free') {
             const players = g.match.players;
             const aliveIdx = players.filter((pl: any) => !pl.dead && pl.hp > 0).map((pl: any) => pl.i);
             const cur = g.renderer.cricketCam as number;
@@ -243,6 +249,7 @@ const state: any = {
   fxAccum: [] as any[],
   cricketCfg: null as CricketCfg | null,
   meleeCfg: null as MeleeCfg | null,
+  brCfg: null as BrCfg | null,
   meleePrevLeft: false, meleePrevRight: false, // 大混战A/D切换跟随的边沿检测
   pendingCpuChar: null as number | null,
 };
@@ -347,8 +354,8 @@ function visionMulNow() {
     }
     return 1;
   }
-  if (state.mode === 'melee') {
-    // 大混战：玩家操控或观战跟随谁的镜头，就取谁的武器视野倍率（狙击130%）；自由观战1
+  if (state.mode === 'melee' || state.mode === 'br') {
+    // 大混战/大逃杀：玩家操控或观战跟随谁的镜头，就取谁的武器视野倍率（狙击130%）；自由观战1
     const r = state.renderer!;
     const idx = r.cricketCam === 'free' ? -1 : (r.cricketCam as number);
     const w = state.match && state.match.weapons ? state.match.weapons[idx] : null;
@@ -372,7 +379,7 @@ function startLoop() {
       const view = currentView();
       if (view) {
         // 观战相机标记：斗蛐蛐与大混战都用跟随/自由镜头（每帧覆盖，勿在startMelee单独设置）
-        state.renderer!.cricket = state.mode === 'cricket' || state.mode === 'melee';
+        state.renderer!.cricket = state.mode === 'cricket' || state.mode === 'melee' || state.mode === 'br';
         state.renderer!.visionMul = visionMulNow(); // 相机视野倍率随本机角色（狙击豌豆1.3）
         const tu = $('touch-ui');
         const showTouch = controls.mode !== 'pc' && !!state.match; // 移动端操作1/2都显示触控UI
@@ -419,8 +426,8 @@ function badgeIndex() {
   if (state.mode === 'cricket' && state.renderer) {
     return state.renderer.cricketCam === 'free' ? -1 : (state.renderer.cricketCam === 1 ? 1 : 0);
   }
-  if (state.mode === 'melee' && state.renderer) {
-    // 大混战：显示当前跟随的CPU的EQ技能徽标；自由移动隐藏
+  if ((state.mode === 'melee' || state.mode === 'br') && state.renderer) {
+    // 大混战/大逃杀：显示当前跟随者的EQ技能徽标；自由移动隐藏
     return state.renderer.cricketCam === 'free' ? -1 : (state.renderer.cricketCam as number);
   }
   return state.localIndex;
@@ -429,10 +436,24 @@ function badgeIndex() {
 // 大混战死亡播报：左下角条目（编号·植物名 死亡），2.6秒后淡出移除
 const meleePrevDead: boolean[] = [];
 function feedMeleeDeaths(m: Match) {
-  if (state.mode !== 'melee' || !m || !m.players) return;
+  if ((state.mode !== 'melee' && state.mode !== 'br') || !m || !m.players) return;
   for (const p of m.players) {
     if (p.dead && !meleePrevDead[p.i]) {
       meleePrevDead[p.i] = true;
+      if (m.br != null && p.i === m.br.prey) continue; // 大逃杀猎物死亡=结束，不播报
+      if (m.br != null) {
+        // 大逃杀：追捕者死亡播报（P0=猎物、P1..=追捕者CPU1..N）
+        const ci = state.brCfg?.hunters[p.i - 1]?.char;
+        const host = $('melee-feed');
+        if (host) {
+          const item = document.createElement('div');
+          item.className = 'g-feed-item';
+          item.textContent = `CPU${p.i}·${ci != null ? CHARACTERS[ci].name : ''} 死亡`;
+          host.appendChild(item);
+          while (host.children.length > 4) host.removeChild(host.firstChild!);
+          setTimeout(() => { item.remove(); }, 2600);
+        }
+      } else {
       const isYou = !!m.hasPlayer && p.i === 0;
       const ci = m.hasPlayer ? (p.i === 0 ? state.meleeCfg?.player?.char : state.meleeCfg?.list[p.i - 1]?.char) : state.meleeCfg?.list[p.i]?.char;
       const label = isYou ? '你' : `CPU${m.hasPlayer ? p.i : p.i + 1}·${ci != null ? CHARACTERS[ci].name : ''}`;
@@ -444,6 +465,7 @@ function feedMeleeDeaths(m: Match) {
         host.appendChild(item);
         while (host.children.length > 4) host.removeChild(host.firstChild!); // 最多4条
         setTimeout(() => { item.remove(); }, 2600);
+      }
       }
     }
   }
@@ -588,8 +610,8 @@ function update(dt: number, now: number) {
       handlePhaseChange();
     }
     state.acc = Math.min(state.acc, DT);
-  } else if (state.mode === 'melee') {
-    // 大混战：玩家参战时P0为人类操作（相机锁定自身）；玩家死亡/纯CPU混战进入观战（跟随/自由移动）
+  } else if (state.mode === 'melee' || state.mode === 'br') {
+    // 大混战/大逃杀：玩家参战时P0为人类操作（相机锁定自身）；玩家死亡/纯CPU混战进入观战（跟随/自由移动）
     const r = state.renderer!;
     const spectate = !m.hasPlayer || !!(m.players[0] && m.players[0].dead);
     if (!spectate) {
@@ -814,6 +836,21 @@ function setupTouch() {
 function showResult(won: boolean) {
   const m = state.match;
   const title = $('result-title'), sub = $('result-sub');
+  if (state.mode === 'br') {
+    // 大逃杀：猎物胜/追捕者胜
+    const preyWin = m.winner === (m.br && m.br.prey);
+    const n = m.br ? m.players.length - 1 : 0;
+    if (m.hasPlayer) {
+      if (title) { title.textContent = preyWin ? '胜利' : '失败'; title.style.color = preyWin ? '#ffd27a' : '#ff5566'; }
+      if (sub) sub.textContent = preyWin ? `${n}名追捕者全灭` : `你被${n}名追捕者击杀`;
+    } else {
+      const ci = state.brCfg?.prey?.char;
+      if (title) { title.textContent = preyWin ? `猎物·${ci != null ? CHARACTERS[ci].name : ''} 获胜` : '追捕者获胜'; title.style.color = '#ffd27a'; }
+      if (sub) sub.textContent = preyWin ? `${n}名追捕者全灭` : `猎物被${n}名追捕者击杀`;
+    }
+    show('result');
+    return;
+  }
   if (state.mode === 'melee') {
     const w = m.winner >= 0 ? m.players[m.winner] : null;
     const isYou = !!m.hasPlayer && !!w && w.i === 0;
@@ -931,6 +968,41 @@ function startMelee() {
   r.melee = true;        // 头顶血条/体力条绘制开关
   const rb = $('room-badge'), pb = $('ping-badge');
   if (rb) rb.textContent = `MELEE ×${cfg.count}`;
+  if (pb) pb.textContent = '-- ms';
+  const cc = $('cam-ctrl');
+  if (cc) cc.style.display = 'none';
+  show('hud');
+  startLoop();
+}
+
+/** 大逃杀：猎物（P0，1.5N倍血量/N倍伤害）被N名追捕者围剿；大地图随机出生（可在空中）；追捕者互不伤害/不阻挡/不索敌 */
+function startBr() {
+  const cfg = state.brCfg!;
+  state.mode = 'br';
+  input.leftEdge = input.rightEdge = false;
+  state.localIndex = 0;
+  const n = cfg.n;
+  const preyChar = CHARACTERS[cfg.prey.char].weapon;
+  const hunterChars = cfg.hunters.map(({ char }) => CHARACTERS[char].weapon);
+  const weapons = [preyChar, ...hunterChars];
+  meleePrevDead.length = 0; // 清死亡播报缓存
+  state.match = createMatch(Date.now() & 0xffff, weapons, { melee: n + 1, br: { prey: 0, dmgMul: n } });
+  state.match.hasPlayer = !!cfg.prey.player; // 猎物=玩家：P0人类操作，死亡后观战
+  state.finished = false;
+  state.acc = 0;
+  state.snaps = [];
+  state.match.cpuDiffs = [cfg.prey.diff ? resolveDiff(cfg.prey.diff) : 'normal', ...cfg.hunters.map(({ diff }) => resolveDiff(diff))];
+  const prey = state.match.players[0];
+  prey.hpMax = Math.round(constants.game.maxHp * 1.5 * n); // 猎物1.5N倍血量
+  prey.hp = prey.hpMax;
+  applyMeleeRoster([{ char: cfg.prey.char }, ...cfg.hunters]); // 全员贴图
+  const r = state.renderer!;
+  r.cricket = true;      // 启用大地图相机/视野缩放管线（同大混战）
+  r.cricketCam = 0;      // 开局跟随猎物（P0）
+  r.freeZoom = 1;
+  r.melee = true;        // 头顶血条/体力条绘制开关
+  const rb = $('room-badge'), pb = $('ping-badge');
+  if (rb) rb.textContent = `BR ×${cfg.n}`; // 大逃杀角标：追捕者数量
   if (pb) pb.textContent = '-- ms';
   const cc = $('cam-ctrl');
   if (cc) cc.style.display = 'none';
@@ -1259,6 +1331,7 @@ export function initGame(canvas: HTMLCanvasElement, shellCb: GameShell): GameApi
     startDummy() { startDummy(); },
     startCricket(cfg: CricketCfg) { state.cricketCfg = cfg; startCricket(); },
     startMelee(cfg: MeleeCfg) { state.meleeCfg = cfg; startMelee(); },
+    startBr(cfg: BrCfg) { state.brCfg = cfg; startBr(); },
     hostRoom,
     guestJoin,
     cleanupToMenu,

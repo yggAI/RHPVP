@@ -28,7 +28,7 @@ function PlayInner() {
   const apiRef = useRef<GameApi | null>(null);
   const [phase, setPhase] = useState<ScreenName>('hud'); // 实际只会是 lobby/hud/result
   const [cam, setCam] = useState<number | 'free'>(0);
-  const hasPlayerQ = sp.get('mode') === 'melee' && sp.get('player') === '1'; // 大混战玩家参战
+  const hasPlayerQ = (sp.get('mode') === 'melee' || sp.get('mode') === 'br') && sp.get('player') === '1'; // 大混战/大逃杀玩家参战（猎物）
   const [playerDead, setPlayerDead] = useState(false); // 玩家死亡后才显示跟随CPU/自由移动切换器
 
   useEffect(() => {
@@ -82,6 +82,20 @@ function PlayInner() {
         const withPlayer = sp.get('player') === '1';
         const pchar = Number(sp.get('pchar')) || 0;
         api.startMelee({ count, list, player: withPlayer ? { char: pchar } : null });
+      } else if (mode === 'br') {
+        const n = Math.max(2, Math.min(20, Number(sp.get('n')) || 5));
+        const chars = (sp.get('chars') || '').split(',').map((x) => Number(x) || 0);
+        const diffs = (sp.get('diffs') || '').split(',').map((x) => x || 'hard');
+        const hunters = Array.from({ length: n }, (_, i) => ({ char: chars[i] ?? 0, diff: diffs[i] ?? 'hard' }));
+        const withPlayer = sp.get('player') === '1';
+        const pchar = Number(sp.get('pchar')) || 0;
+        const pc = Number(sp.get('pc')) || 0;
+        const pd = sp.get('pd') || 'hard';
+        api.startBr({
+          n,
+          hunters,
+          prey: withPlayer ? { char: pchar, player: true } : { char: pc, diff: pd },
+        });
       } else {
         router.replace('/');
         return;
@@ -122,13 +136,13 @@ function PlayInner() {
 
         <ResultScreen
           visible={phase === 'result'}
-          showRematch={sp.get('mode') !== 'melee'}
+          showRematch={sp.get('mode') !== 'melee' && sp.get('mode') !== 'br'}
           onRematch={() => apiRef.current?.rematch()}
           onMenu={() => apiRef.current?.cleanupToMenu()}
         />
 
         <MeleeCamCtrl
-          visible={sp.get('mode') === 'melee' && phase === 'hud' && (!hasPlayerQ || playerDead)}
+          visible={(sp.get('mode') === 'melee' || sp.get('mode') === 'br') && phase === 'hud' && (!hasPlayerQ || playerDead)}
           cam={cam}
           onCam={handleCam}
         />

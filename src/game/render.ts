@@ -18,6 +18,7 @@ export interface ViewPlayer {
   dummy?: boolean;
   sun?: number; qst?: number; // 阳光/太阳神Q特殊状态剩余秒数
   sm?: number; // 体力（大混战头顶体力条）
+  hm?: number; // 血量上限（大逃杀猎物1.5N倍血量）
   lt?: number; qt?: number; // 锁定准心目标索引（大混战多目标）
 }
 
@@ -296,7 +297,7 @@ export class Renderer {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
         roundRect(ctx, bx - 1, by - 1, bw + 2, bh + 2, 5);
         ctx.fill();
-        const hpPct = Math.max(0, Math.min(1, (p.hp || 0) / MAX_HP_R));
+        const hpPct = Math.max(0, Math.min(1, (p.hp || 0) / (p.hm || MAX_HP_R)));
         if (hpPct > 0) {
           const hg = ctx.createLinearGradient(bx, 0, bx + bw, 0);
           hg.addColorStop(0, '#ff5566'); hg.addColorStop(1, '#d3273b');
@@ -529,18 +530,21 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** 大混战玩家视野：小红箭头指向视野外的每个存活敌人（屏幕边缘），距离最近者放大1.5倍；CPU死亡箭头消失 */
+  /** 大混战/大逃杀视野：小红箭头指向视野外的每个存活敌人（屏幕边缘），距离最近者放大1.5倍；死亡者箭头消失 */
   drawMeleeIndicators(ctx: CanvasRenderingContext2D, state: View) {
     const players = state.players;
-    if (!players.length || !players[0] || players[0].d) return; // 玩家存活才有"玩家视野"
-    const me = players[0];
+    if (!players.length) return;
+    const camIdx = this.cricketCam === 'free' || this.cricketCam == null ? -1 : Number(this.cricketCam);
+    if (!Number.isFinite(camIdx) || camIdx < 0 || !players[camIdx] || players[camIdx].d) return; // 自由观战/主体死亡：无箭头
+    const me = players[camIdx];
     const vw = this.vw || VIEW_W, vh = this.vh || VIEW_H;
     const cx = this.camX + vw / 2, cy = this.camY + vh / 2;
     type Out = { dx: number; dy: number; dist: number };
     const outs: Out[] = [];
-    for (let i = 1; i < players.length; i++) {
+    for (let i = 0; i < players.length; i++) {
+      if (i === camIdx) continue;
       const foe = players[i];
-      if (!foe || foe.d) continue; // 死亡CPU：无箭头
+      if (!foe || foe.d) continue; // 死亡者：无箭头
       const inView = foe.x > this.camX + U.enemyIndicator.margin && foe.x < this.camX + vw - U.enemyIndicator.margin
         && foe.y > this.camY + U.enemyIndicator.margin && foe.y < this.camY + vh - U.enemyIndicator.margin;
       if (inView) continue; // 视野内不画
