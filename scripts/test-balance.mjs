@@ -184,7 +184,7 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   }
   ok(bigHits === 60, `12发大子弹各命中敌人5次后消失（可为同一敌人，1帧冷却，实际${bigHits}次）`);
   ok(scHits >= 0, `散射小子弹正常命中木桩（${scHits}次，机制性附带）`);
-  ok(seenSc4.size === 1728, `12发各散射144颗共1728颗（实际${seenSc4.size}）`);
+  ok(seenSc4.size === 72, `12发各散射6颗共72颗（实际${seenSc4.size}）`);
   // 寿命到期散射：1.5秒寿命到期也散射（12发无命中场景）
   const m3 = createMatch(109, [CHARACTERS[OLIVE].weapon, { type: 'none' }]);
   for (let t = 0; t < 200; t++) stepMatch(m3, [{}, {}]);
@@ -196,7 +196,7 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
     m3.bullets.forEach(b => { if (b.owner === 0 && b.bt === OLIVE_BT) seenSc3.add(b); });
     stepMatch(m3, [{}, {}]);
   }
-  ok(seenSc3.size === 1728, `寿命1.5秒到期后12发全部散射共1728颗（实际${seenSc3.size}）`);
+  ok(seenSc3.size === 72, `寿命1.5秒到期后12发全部散射共72颗（实际${seenSc3.size}）`);
   // E期间受伤减半：对手狙击单发普攻1000 → 实际500（单发武器避免连发多弹干扰）；E结束后恢复
   const m2 = createMatch(108, [CHARACTERS[OLIVE].weapon, CHARACTERS[2].weapon]);
   for (let t = 0; t < 200; t++) stepMatch(m2, [{}, {}]);
@@ -321,10 +321,15 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
 {
   const m = createMatch(120, [CHARACTERS[1].weapon, CHARACTERS[0].weapon, CHARACTERS[2].weapon], { melee: 3 });
   ok(m.players.length === 3 && m.melee === 3, `大混战3名CPU（实际${m.players.length}，melee=${m.melee}）`);
-  ok(ARENA.w === 3200 * 3 && ARENA.ground === 1720 * 3, `地图3倍（w=${ARENA.w}，ground=${ARENA.ground}）`);
-  ok(PLATFORMS.length > 21 * 3, `平台数量更多（${PLATFORMS.length}条）`);
+  ok(ARENA.w === 3200 * 3, `地图宽3倍（w=${ARENA.w}）`);
+  ok(ARENA.h === Math.round(1800 * 3 * 0.4) && ARENA.ground === Math.round(1720 * 3 * 0.4), `高度削减60%（h=${ARENA.h}，ground=${ARENA.ground}）`);
   const nonSolid = PLATFORMS.filter((pl) => !pl.solid);
-  ok(Math.max(...nonSolid.map((pl) => pl.y)) > ARENA.ground * 0.4, `平台纵向铺满大地图（最低平台y=${Math.max(...nonSolid.map((pl) => pl.y)).toFixed(0)}，地面${ARENA.ground}）`);
+  ok(nonSolid.length === 12, `金字塔平台12条（3层6/4/2镜像，实际${nonSolid.length}）`);
+  // 金字塔可达性：每层垂直间隔=225（跳高277.8），逐层从下层可达
+  const STEPX = 225;
+  const lvl = nonSolid.map((pl) => Math.round((ARENA.ground - pl.y) / STEPX));
+  const lvls = new Set(lvl);
+  ok(lvls.has(1) && lvls.has(2) && lvls.has(3), `金字塔3层（层高225均可达：${[...lvls].sort().join(',')}）`);
   ok(nonSolid.every((pl) => pl.y + pl.h <= ARENA.ground && pl.y > 0), `平台都在地面以上且在场内`);
   // 对称性：每条平台关于中线镜像存在（x+w/2 对称）
   const mid = ARENA.w / 2;

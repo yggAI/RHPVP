@@ -102,8 +102,8 @@ ok(e0 > 0 ? me.hp > MAX_HP * 0.5 : true, `E消耗能量恢复血量（能量${e0
   stepMatch(m2, [{ ability: true }, {}]);
   stepMatch(m2, [{}, {}]);
   const healed = p2.hp - hpBase;
-  ok(Math.round(healed) === Math.round(eBefore * 2), `E回血量=2×能量（能量${eBefore}→回血${Math.round(healed)}）`);
-  ok(p2.energy === 0, '能量已耗尽');
+  ok(Math.round(healed) === Math.ceil(eBefore * 1.5), `E回血量=1.5×能量向上取整（能量${eBefore}→回血${Math.round(healed)}）`);
+  ok(p2.energy <= 8, `能量heal帧内清零（场上多颗tick子弹随后每帧+1，实际${p2.energy}）`);
   // 被动能量：每5秒+100（12秒战斗后含被动+子弹tick两来源；此处单测计时器）
   const m3 = createMatch(7003, [CHARACTERS[3].weapon, { type: 'none' }], { dummy: true });
   const [p3] = m3.players;
@@ -112,7 +112,7 @@ ok(e0 > 0 ? me.hp > MAX_HP * 0.5 : true, `E消耗能量恢复血量（能量${e0
   for (let t3 = 0; t3 < 60 * 10.5; t3++) stepMatch(m3, [{}, {}]); // 静止10.5秒：被动+100×2（第5、10秒）
   ok(p3.energy - eStart === 200, `每5秒被动+100能量（10.5秒共+${p3.energy - eStart}）`);
 }
-ok(me.energy === 0, `能量清空（energy=${me.energy}）`);
+ok(me.energy <= 2, `能量heal帧内清空（后续tick命中继续积累，实际${me.energy}）`);
 
 // Q大招：冷却20秒（开局startCd 20，战斗开始后计时）。快进到就绪并释放
 for (let t = 0; t < 60 * 21 && (me.qCd > 0); t++) stepMatch(m, [{}, {}]);
@@ -122,9 +122,9 @@ const foeX0 = foe.x;
 stepMatch(m, [{ q: true, mx: foe.x, my: foe.y - 31.5 }, {}]);
 const qb = m.bullets.find(b => b.trackAlways);
 ok(!!qb, 'Q发射全程追踪子弹（trackAlways）');
-ok(qb && qb.life > 14 && qb.life <= 15, `Q子弹存在15秒（life=${qb && qb.life.toFixed(2)}）`);
-ok(qb && qb.dmg === 40, `Q子弹每0.1秒40伤害（dmg=${qb && qb.dmg}）`);
-ok(CHARACTERS[3].weapon.dmg === 30, `普攻子弹每0.1秒30伤害（dmg=${CHARACTERS[3].weapon.dmg}）`);
+ok(qb && qb.life > 14 && qb.life <= 15, `Q子弹存在15秒不变（life=${qb && qb.life.toFixed(2)}）`);
+ok(qb && qb.dmg === 5, `Q子弹每帧5伤害（dmg=${qb && qb.dmg}）`);
+ok(CHARACTERS[3].weapon.dmg === 5, `普攻子弹每帧5伤害（dmg=${CHARACTERS[3].weapon.dmg}）`);
 // 敌人向右跑，Q子弹应追踪命中
 const qhp0 = foe.hp;
 let qHit = false;

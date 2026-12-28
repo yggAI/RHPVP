@@ -190,7 +190,7 @@ export class Renderer {
     const zoomTarget = (this.visionMul || 1) * (this.cricket && this.cricketCam === 'free' ? (this.freeZoom || 1) : 1);
     this.visionZoom += (zoomTarget - this.visionZoom) * Math.min(1, dt * U.visionZoomLerp);
     const vw = (this.vw = VIEW_W * this.visionZoom);
-    const vh = (this.vh = VIEW_H * this.visionZoom);
+    const vh = (this.vh = Math.min(ARENA.h, VIEW_H * this.visionZoom)); // 大地图高度有限：视野不超世界高
     this.scale = Math.min(this.canvas.width / vw, this.canvas.height / vh);
     this.offX = (this.canvas.width - vw * this.scale) / 2;
     this.offY = (this.canvas.height - vh * this.scale) / 2;

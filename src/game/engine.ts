@@ -986,7 +986,7 @@ function startBr() {
   const hunterChars = cfg.hunters.map(({ char }) => CHARACTERS[char].weapon);
   const weapons = [preyChar, ...hunterChars];
   meleePrevDead.length = 0; // 清死亡播报缓存
-  state.match = createMatch(Date.now() & 0xffff, weapons, { melee: n + 1, br: { prey: 0, dmgMul: n } });
+  state.match = createMatch(Date.now() & 0xffff, weapons, { melee: n + 1, br: { prey: 0, dmgMul: Math.sqrt(n) } }); // 猎物伤害=√N倍
   state.match.hasPlayer = !!cfg.prey.player; // 猎物=玩家：P0人类操作，死亡后观战
   state.finished = false;
   state.acc = 0;

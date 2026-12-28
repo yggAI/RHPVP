@@ -37,7 +37,7 @@ ok(Math.abs(dummy.x - x0) < 0.01, `木桩不移动免击退（位移${Math.abs(d
 ok(m.phase === 'fight', `回合永不结束（phase=${m.phase}）`);
 ok(m.dummyHits.length > 300, `伤害记录大量累积（${m.dummyHits.length}条）`);
 
-// 统计：窗口内平均DPS、最大=30（云杉tick）、最后=30
+// 统计：窗口内平均DPS、最大=5（云杉tick每帧5）、最后=5
 {
   const now = m.time;
   const hits = m.dummyHits.filter(h => h.t >= now - 30);
@@ -45,8 +45,8 @@ ok(m.dummyHits.length > 300, `伤害记录大量累积（${m.dummyHits.length}�
   const dps = total / Math.max(1, now);
   const mx = hits.reduce((a, h) => Math.max(a, h.dmg), 0);
   const last = hits.length ? hits[hits.length - 1].dmg : 0;
-  ok(mx === 30, `窗口最大伤害=30（云杉tick，实测${mx}）`);
-  ok(last === 30, `最后一次伤害=30（实测${last}）`);
+  ok(mx === 5, `窗口最大伤害=5（云杉tick每帧5，实测${mx}）`);
+  ok(last === 5, `最后一次伤害=5（实测${last}）`);
   ok(dps > 200 && dps < 1200, `平均DPS合理（${dps.toFixed(1)}/s，持续tick输出）`);
 }
 

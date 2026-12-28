@@ -36,28 +36,29 @@ let meleeArenaActive = false;
 function buildMeleeArena() {
   const M = constants.melee;
   ARENA.w = BASE_ARENA.w * M.arenaMul;
-  ARENA.h = BASE_ARENA.h * M.arenaMul;
-  ARENA.ground = BASE_ARENA.ground * M.arenaMul;
+  ARENA.h = Math.round(BASE_ARENA.h * M.arenaMul * 0.4);   // 高度削减60%
+  ARENA.ground = Math.round(BASE_ARENA.ground * M.arenaMul * 0.4);
   const list: Platform[] = [];
   const segW = BASE_ARENA.w;
   for (let s = 0; s < M.arenaMul; s++) {
     list.push({ x: s * segW, y: ARENA.ground, w: segW, h: BASE_PLATFORMS[0].h, solid: true }); // 地面3段
   }
-  // 固定分布平台网格：左右对称（以中线镜像）、每局完全相同（纯确定性，无随机）、逐层跳跃可达。
-  // 跳跃校准：跳高 H=jumpV²/(2·gravity)=277.8px；跳上+225px平台时的水平位移≈209px（层间同组错位≤160，重叠充分）。
-  const STEP = M.layerStep;   // 层高225
-  const LAYERS = M.layers;    // 21层（顶层435，不出顶）
-  const PW = M.platW;         // 平台宽420
-  const margin = M.margin;    // 500：边缘组中心离墙
-  const spacing = M.spacing;  // 800：半场组间距
-  const groups = M.groupsPerHalf; // 6组/半场
-  for (let L = 1; L <= LAYERS; L++) {
-    const y = ARENA.ground - L * STEP;
-    for (let i = 0; i < groups; i++) {
-      const cx = margin + i * spacing;                        // 左半组基线
-      const j = Math.round(Math.sin(i * 1.9 + L * 1.3) * 80); // 确定性抖动（±80）
-      list.push({ x: cx + j - PW / 2, y, w: PW, h: 24, solid: false });             // 左半
-      list.push({ x: ARENA.w - (cx + j) - PW / 2, y, w: PW, h: 24, solid: false }); // 右半（镜像）
+  // 金字塔平台：像小地图一样低层宽、高层窄，左右严格对称、每局完全相同（纯确定性）。
+  // 跳跃校准：跳高 H=jumpV²/(2·gravity)=277.8px；跳上+225px平台时的水平位移≈209px；
+  // 层高225（每层均可从下一层/地面到达），同层组间距400（平跳可达），相邻层组水平错位200（<209 ✓）。
+  const STEP = M.layerStep; // 层高225
+  const PW = M.platW;       // 平台宽420
+  const halfW = BASE_ARENA.w * 1.5; // 半场宽（全宽3600的一半）
+  const tiers: number[][] = [
+    [500, 900, 1300], // 第1层：3组/半场（基线距左墙）
+    [700, 1100],      // 第2层：2组/半场（错位于第1层组间）
+    [900],            // 第3层：1组/半场（居中）
+  ];
+  for (let L = 0; L < tiers.length; L++) {
+    const y = ARENA.ground - (L + 1) * STEP;
+    for (const cx of tiers[L]) {
+      list.push({ x: cx - PW / 2, y, w: PW, h: 24, solid: false });              // 左半
+      list.push({ x: ARENA.w - cx - PW / 2, y, w: PW, h: 24, solid: false });    // 右半（镜像）
     }
   }
   PLATFORMS.length = 0;
@@ -462,7 +463,7 @@ function fireBigshot(m: Match, p: Player, w: WeaponDef, inp: InputState) {
     pierce: UQ.pierce,        // 命中敌人5次后消失（可为同一敌人）
     hitT: G.pierce.hitCdFrames * DT, // 命中冷却1帧：防同帧重复结算
     knock: UQ.knock,          // 【击退子弹】击退点200
-    scRays: UQ.scRays, scPer: UQ.scPer, scDmg: UQ.scDmg,
+    scDmg: UQ.scDmg,
     scBt: Math.max(0, BULLET_TYPES.indexOf(UQ.scBullet)), scKnock: UQ.scKnock,
   });
   m.fx.push({ t: 'muzzle', x: sx, y: sy, dir: 0 });
@@ -825,13 +826,13 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         }
       }
     } else if (ab && ab.kind === 'heal') {
-      // E寒霜回涌（究极杉叶）：5秒冷却，消耗全部能量，恢复等量血量的2倍（每点能量回2点血）；
+      // E寒霜回涌（究极杉叶）：5秒冷却，消耗全部能量，恢复消耗能量的1.5倍血量（向上取整）；
       // 并为Q减少 ceil(消耗能量/200) 秒冷却（剩余冷却降为负数则立刻冷却完成）
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
         p.abilityCd = ab.cooldown || (ab.kind === 'heal' ? CH.ultimatespruce.ability.cooldown : CH.doomgatling.ability.cooldown);
         const energySpent = Math.floor(p.energy || 0);
-        const amt = energySpent * 2; // 回血量翻倍
+        const amt = Math.ceil(energySpent * 1.5); // 回血量=1.5倍能量（向上取整）
         const qCut = Math.ceil(energySpent / CH.ultimatespruce.ability.qCutDivisor); // Q冷却减少秒数：充能(能量)/200向上取整
         p.qCd = Math.max(0, (p.qCd || 0) - qCut); // 剩余冷却降为负数则取0（立刻冷却完成）
         if (amt > 0) {
@@ -993,7 +994,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       }
     } else if (ult && ult.kind === 'spruceQ') {
       // Q永冻霜叶（究极杉叶）：冷却20秒，发射一发存在15秒全程追踪的杉叶子弹
-      // 接触不消失，接触时每0.1秒60伤害+5冻结值，为自身+5能量
+      // 接触不消失，每帧5伤害+1冻结值，为自身+1能量（存在时间不变）
       if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.qBuf = 0;
         p.qCd = ult.cooldown || CH.ultimatespruce.ult.cooldown;
@@ -1008,7 +1009,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         m.bullets.push({
           x: sx, y: sy, vx, vy,
           owner: p.i, life: ult.life || CH.ultimatespruce.ult.life, dmg: ult.tickDmg || CH.ultimatespruce.ult.tickDmg, bt: ult.bt,
-          r: 0, tick: ult.tick || 0.1, trackAlways: true, freezeAdd: 5, energyAdd: 5,
+          r: 0, tick: ult.tick || 1 / 60, trackAlways: true, freezeAdd: 1, energyAdd: 1,
           cr: SPRUCE_TICK_CR, tickT: 0,
         });
         m.fx.push({ t: 'muzzle', x: sx, y: sy, dir: 0 });
@@ -1200,20 +1201,21 @@ function applyKnock(p: Player, b: Bullet) {
   }
 }
 
-/** 大子弹消失散射（究极黑橄榄Q）：360°内每10°共36方向、每方向4颗（沿射线错开24px），直线飞行的小橄榄弹 */
+/** 大子弹消失散射（究极黑橄榄Q）：向前方180°（与子弹方向夹角±90°）内每18°散射6颗，直线飞行的小橄榄弹 */
 function scatterOnDeath(m: Match, b: Bullet) {
-  const n = b.scRays || CH.ultimatehelmetgatling.ult.scRays, per = b.scPer || CH.ultimatehelmetgatling.ult.scPer;
-  for (let a = 0; a < n; a++) {
-    const ang = (a / n) * Math.PI * 2;
+  const UQ = CH.ultimatehelmetgatling.ult;
+  const count = UQ.scCount || 6, stepDeg = UQ.scStepDeg || 18;
+  const base = Math.atan2(b.vy || 0, b.vx || 1); // 原子弹飞行方向
+  const start = base - ((count - 1) / 2) * (stepDeg * Math.PI / 180); // 居中对称
+  for (let a = 0; a < count; a++) {
+    const ang = start + a * (stepDeg * Math.PI / 180);
     const ux = Math.cos(ang), uy = Math.sin(ang);
-    for (let k = 0; k < per; k++) {
-      m.bullets.push({
-        x: b.x + ux * (k * constants.game.star.scatterGap), y: b.y + uy * (k * constants.game.star.scatterGap),
-        vx: ux * BULLET_SPEED, vy: uy * BULLET_SPEED,
-        owner: b.owner, life: G.bulletLife, dmg: b.scDmg || CH.ultimatehelmetgatling.ult.scDmg, bt: b.scBt, r: 0,
-        knock: b.scKnock || CH.ultimatehelmetgatling.ult.scKnock, // 散射小弹同为【击退子弹】（击退点50）
-      });
-    }
+    m.bullets.push({
+      x: b.x + ux * 24, y: b.y + uy * 24,
+      vx: ux * BULLET_SPEED, vy: uy * BULLET_SPEED,
+      owner: b.owner, life: G.bulletLife, dmg: b.scDmg || UQ.scDmg, bt: b.scBt, r: 0,
+      knock: b.scKnock || UQ.scKnock, // 散射小弹同为【击退子弹】（击退点50）
+    });
   }
 }
 
@@ -1383,13 +1385,13 @@ function stepBullets(m: Match) {
           dealDamage(m, foe, b.dmg, b.owner); // 应用受伤减免
           cattailHit(m, m.players[b.owner], b);
           foe.hurtTimer = G.hurt.tick;
-          foe.fz = (foe.fz || 0) + (b.freezeAdd || G.spruce.freezeAdd); // 每0.1秒+5冻结值
+          foe.fz = (foe.fz || 0) + (b.freezeAdd || G.spruce.freezeAdd); // 每帧+1冻结值
           if (foe.fz > (foe.fzCrit || G.freeze.critBase) && foe.fzT <= 0) {
             foe.fzT = FREEZE_DUR;      // 超过冻结临界：冻结3秒
             foe.fzCrit = (foe.fzCrit || G.freeze.critBase) + G.freeze.critStep; // 每【冻结】一次临界+100
           }
           const owner = m.players[b.owner];
-          if (owner) owner.energy = (owner.energy || 0) + (b.energyAdd || G.spruce.energyAdd); // 为自身+5能量
+          if (owner) owner.energy = (owner.energy || 0) + (b.energyAdd || G.spruce.energyAdd); // 为自身+1能量
           m.fx.push({ t: 'hit', x: b.x, y: b.y, dir: Math.sign(b.vx) || 0 });
         }
       }

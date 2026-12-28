@@ -75,7 +75,7 @@ export default function BrPage() {
                   <button className="g-char-tab" onClick={() => { setJoin(true); setPhase('prey'); }}>加入玩家（猎物）</button>
                   <button className="g-char-tab" onClick={() => { setJoin(false); setPhase('prey'); }}>纯 CPU（CPU 猎物）</button>
                 </div>
-                <p className="g-hint">猎物有 1.5N 倍血量与 N 倍伤害，被全部追捕者追杀；追捕者互不伤害、不阻挡子弹、不互相索敌。</p>
+                <p className="g-hint">猎物有 1.5N 倍血量与 √N 倍伤害，被全部追捕者追杀；追捕者互不伤害、不阻挡子弹、不互相索敌。</p>
                 <div className="g-menu-actions">
                   <button className="g-btn ghost" onClick={() => router.push('/')}>返回</button>
                 </div>
@@ -119,7 +119,7 @@ export default function BrPage() {
                   onChange={(e) => setN(Math.max(2, Math.min(20, Number(e.target.value) || 2)))}
                   className="g-input" style={{ width: 140, margin: '12px auto', display: 'block', textAlign: 'center' }}
                 />
-                <p className="g-hint">猎物血量 = 1.5×{n} = {(1.5 * n).toFixed(1)} 倍，伤害 = {n} 倍；追捕者将随机出生（可在空中）。</p>
+                <p className="g-hint">猎物血量 = 1.5×{n} = {(1.5 * n).toFixed(1)} 倍，伤害 = √{n} ≈ {Math.sqrt(n).toFixed(2)} 倍；追捕者将随机出生（可在空中）。</p>
                 <div className="g-menu-actions">
                   <button className="g-btn ghost" onClick={back}>返回</button>
                   <button className="g-btn" onClick={() => setPhase('pick')}>下一步</button>
