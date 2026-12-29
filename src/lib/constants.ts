@@ -125,11 +125,11 @@ export const constants = {
       ult: { dmgPerCharge: 2500, offset: -1000, minCharges: 3, delay: 1 },
     },
     ultimatespruce: {
-      type: 'auto', dmg: 5, cooldown: 1.5, bullet: 'spruce', life: 5, // 每帧5伤害（存在时间不变）
+      type: 'auto', dmg: 4, cooldown: 1.5, bullet: 'spruce', life: 5, // 每帧4伤害（存在时间不变）
       tick: 1 / 60, track: true, // 每帧结算（60fps）
       ai: { prefDist: 320, prefRange: 110 },
       ability: { kind: 'heal', cooldown: 5, startCd: 5, energyEvery: 5, energyGain: 100, qCutDivisor: 200 },
-      ult: { kind: 'spruceQ', cooldown: 20, startCd: 20, life: 15, tickDmg: 5, tick: 1 / 60, bullet: 'spruce' }, // Q每帧5伤害
+      ult: { kind: 'spruceQ', cooldown: 20, startCd: 20, life: 15, tickDmg: 4, tick: 1 / 60, bullet: 'spruce' }, // Q每帧4伤害
     },
     ultimatestar: {
       type: 'starburst', dmg: 80, cooldown: 1, fieldCooldown: 0.5, bullet: 'star',

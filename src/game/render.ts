@@ -353,12 +353,17 @@ export class Renderer {
       const lk = c.lk || 0, la = c.la || 0;
       const qk = c.qk || 0, qa = c.qa || 0;
       if (lk <= 0 && la <= 0 && qk <= 0 && qa <= 0) continue;
-      // 目标用玩家记录的锁定目标索引（大混战多目标；双人等价唯一对手）
-      const ti = c.lt != null && c.lt >= 0 ? c.lt : -1;
-      const t2 = ti >= 0 ? state.players[ti] : null;
-      if (!t2 || t2.d) continue;
-      if (lk > 0 || la > 0) this.drawLock(ctx, t2.x, t2.y - 34.75, lk, la, false);
-      if (qk > 0 || qa > 0) this.drawHeartLock(ctx, t2.x, t2.y - 34.75, qk, qa);
+      // E准心目标=lt、Q大招准心目标=qt（各自独立的锁定目标；大混战多目标；双人等价唯一对手）
+      if (lk > 0 || la > 0) {
+        const ti = c.lt != null && c.lt >= 0 ? c.lt : -1;
+        const t2 = ti >= 0 ? state.players[ti] : null;
+        if (t2 && !t2.d) this.drawLock(ctx, t2.x, t2.y - 34.75, lk, la, false);
+      }
+      if (qk > 0 || qa > 0) {
+        const qi = c.qt != null && c.qt >= 0 ? c.qt : -1;
+        const t3 = qi >= 0 ? state.players[qi] : null;
+        if (t3 && !t3.d) this.drawHeartLock(ctx, t3.x, t3.y - 34.75, qk, qa);
+      }
     }
 
     // bullets

@@ -123,8 +123,8 @@ stepMatch(m, [{ q: true, mx: foe.x, my: foe.y - 31.5 }, {}]);
 const qb = m.bullets.find(b => b.trackAlways);
 ok(!!qb, 'Q发射全程追踪子弹（trackAlways）');
 ok(qb && qb.life > 14 && qb.life <= 15, `Q子弹存在15秒不变（life=${qb && qb.life.toFixed(2)}）`);
-ok(qb && qb.dmg === 5, `Q子弹每帧5伤害（dmg=${qb && qb.dmg}）`);
-ok(CHARACTERS[3].weapon.dmg === 5, `普攻子弹每帧5伤害（dmg=${CHARACTERS[3].weapon.dmg}）`);
+ok(qb && qb.dmg === 4, `Q子弹每帧4伤害（dmg=${qb && qb.dmg}）`);
+ok(CHARACTERS[3].weapon.dmg === 4, `普攻子弹每帧4伤害（dmg=${CHARACTERS[3].weapon.dmg}）`);
 // 敌人向右跑，Q子弹应追踪命中
 const qhp0 = foe.hp;
 let qHit = false;

@@ -8,27 +8,50 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('PASS | ' + name); 
 // 1) 大地图：高度削减60% + 金字塔（createMatch opts.melee 触发 buildMeleeArena）
 createMatch(430, [CHARACTERS[0].weapon, CHARACTERS[0].weapon], { melee: 4 });
 const baseH = constants.game.arena.h, baseGround = constants.game.arena.ground;
-ok(ARENA.h === Math.round(baseH * 3 * 0.4), `大地图高度=基准60%：${ARENA.h}`);
-ok(ARENA.ground === Math.round(baseGround * 3 * 0.4), `地面线=基准60%：${ARENA.ground}`);
+ok(ARENA.h === baseH * 3, `大地图高度取消削减：${ARENA.h}=${baseH * 3}`);
+ok(ARENA.ground === baseGround * 3, `地面线：${ARENA.ground}=${baseGround * 3}`);
 const plats = PLATFORMS.filter(p => !p.solid);
-ok(plats.length === 12, `金字塔平台12（3层6/4/2镜像）=${plats.length}`);
+ok(plats.length === 55, `金字塔平台55（L1=10…L10=1，共55）=${plats.length}`);
 const STEP = constants.melee.layerStep;
 const groundY = ARENA.ground;
-// 每层可达：层y与地面/下层垂直距≤225（跳高277.8）
+const mid = ARENA.w / 2;
+// 10层砖墙错缝：L层条数=11-L
 const tiers = new Map();
 for (const p of plats) {
   const level = Math.round((groundY - p.y) / STEP);
   tiers.set(level, (tiers.get(level) || 0) + 1);
 }
-ok(tiers.get(1) === 6 && tiers.get(2) === 4 && tiers.get(3) === 2, `金字塔分布L1=6,L2=4,L3=2 → ${[...tiers.entries()]}`);
-ok(tiers.get(1) >= 2 && tiers.get(2) >= 2 && tiers.get(3) >= 2, `每层均有平台（可从下层到达）`);
-// 左右对称
-const mid = ARENA.w / 2;
+let tiersOk = true;
+for (let L = 1; L <= 10; L++) if (tiers.get(L) !== 11 - L) tiersOk = false;
+ok(tiersOk, `每层条数=11-L（${[...tiers.entries()].sort((a,b)=>a[0]-b[0]).map(e=>e[1]).join(',')}）`);
+// 中间有平台也有留白：奇数条数层居中1条、偶数条数层中缝留白
+const centerLayer = plats.filter(p => Math.round((groundY - p.y) / STEP) === 8); // L8=3条（奇）：居中1条
+ok(centerLayer.some(pl => Math.abs(pl.x + pl.w / 2 - mid) < 1), `奇数层居中有平台（L8）`);
+const gapLayer = plats.filter(p => Math.round((groundY - p.y) / STEP) === 9); // L9=2条（偶）：中缝留白
+ok(gapLayer.every(pl => Math.abs((pl.x + pl.w / 2) - mid) >= 200), `偶数层中缝有留白（L9条中心距中线≥200）`);
+// 同层不重叠且有留白：同层条中心间距≥500（宽420+留白80）
+let noOverlap = true;
+for (let L = 1; L <= 10; L++) {
+  const row = plats.filter(p => Math.round((groundY - p.y) / STEP) === L).sort((a, b) => a.x - b.x);
+  for (let i = 1; i < row.length; i++) {
+    if (row[i].x - (row[i-1].x + row[i-1].w) < 60) noOverlap = false; // 留白≥60
+  }
+}
+ok(noOverlap, `同层平台不重叠且留白≥60px`);
+// 每层可达：相邻层每条与下层某条水平重叠>0（站重叠区跳225即达）
+let reachOk = true;
+for (let L = 1; L <= 9; L++) {
+  const lower = plats.filter(p => Math.round((groundY - p.y) / STEP) === L);
+  const upper = plats.filter(p => Math.round((groundY - p.y) / STEP) === L + 1);
+  for (const up of upper) {
+    const okReach = L === 1 || lower.some(lo => up.x < lo.x + lo.w && lo.x < up.x + up.w);
+    if (!okReach) reachOk = false;
+  }
+}
+ok(reachOk, `相邻层水平重叠（每层可从下层到达）`);
+// 左右镜像
 const mirrored = plats.every(p => plats.some(q => Math.abs(q.x + q.w - (ARENA.w - p.x)) < 1 && q.y === p.y));
 ok(mirrored, `左右镜像对称`);
-// L1可从地面跳上（y=ground-225）
-const l1 = plats.find(p => Math.abs((groundY - p.y) - STEP) < 1);
-ok(!!l1, `第1层位于ground-225（跳高277.8可达）`);
 
 // 2) 云杉每帧5伤害/1冻结/1能量（2人局纯净环境：手动放置tick子弹贴身）
 const m = createMatch(400, [CHARACTERS[3].weapon, CHARACTERS[0].weapon], {});
@@ -38,14 +61,14 @@ spruce.x = 400; spruce.y = 1600; foe.x = 1000; foe.y = 1600;
 foe.fzCrit = constants.game.freeze.critBase;
 m.bullets.push({
   x: foe.x, y: foe.y - 31.5, vx: 0, vy: 0,
-  owner: 0, life: 5, dmg: 5, bt: Math.max(0, BULLET_TYPES.indexOf('spruce')),
+  owner: 0, life: 5, dmg: 4, bt: Math.max(0, BULLET_TYPES.indexOf('spruce')), // 每帧4伤害（与constants同步）
   r: 0, tick: 1 / 60, track: true, freezeAdd: 1, energyAdd: 1,
   cr: constants.game.spruce.contactRadius, tickT: 0,
 });
 const hp0 = foe.hp, fz0 = foe.fz || 0, en0 = spruce.energy || 0;
 for (let t = 0; t < 60; t++) stepMatch(m, [{}, {}]); // 1秒
 const hpLoss = hp0 - foe.hp;
-ok(hpLoss === 300, `云杉每帧5伤害（1秒${hpLoss}=60帧×5）`);
+ok(hpLoss === 240, `云杉每帧4伤害（1秒${hpLoss}=60帧×4）`);
 ok((foe.fz || 0) - fz0 === 60, `每帧1冻结值（1秒${(foe.fz || 0) - fz0}）`);
 ok((spruce.energy || 0) - en0 === 60, `每帧+1能量（1秒${(spruce.energy || 0) - en0}）`);
 // 存在时间不变：普攻子弹 life=5（配置）

@@ -36,29 +36,38 @@ let meleeArenaActive = false;
 function buildMeleeArena() {
   const M = constants.melee;
   ARENA.w = BASE_ARENA.w * M.arenaMul;
-  ARENA.h = Math.round(BASE_ARENA.h * M.arenaMul * 0.4);   // 高度削减60%
-  ARENA.ground = Math.round(BASE_ARENA.ground * M.arenaMul * 0.4);
+  ARENA.h = BASE_ARENA.h * M.arenaMul;   // 大地图（高度削减已取消）
+  ARENA.ground = BASE_ARENA.ground * M.arenaMul;
   const list: Platform[] = [];
   const segW = BASE_ARENA.w;
   for (let s = 0; s < M.arenaMul; s++) {
     list.push({ x: s * segW, y: ARENA.ground, w: segW, h: BASE_PLATFORMS[0].h, solid: true }); // 地面3段
   }
-  // 金字塔平台：像小地图一样低层宽、高层窄，左右严格对称、每局完全相同（纯确定性）。
-  // 跳跃校准：跳高 H=jumpV²/(2·gravity)=277.8px；跳上+225px平台时的水平位移≈209px；
-  // 层高225（每层均可从下一层/地面到达），同层组间距400（平跳可达），相邻层组水平错位200（<209 ✓）。
+  // 居中单金字塔（10层，砖墙错缝，风格同小地图平台）：L1=10条 … L10=塔尖1条（共55条）。
+  // 中间要有平台也要有留白：奇数条数层居中1条、偶数条数层中缝留白（砖墙错缝）。
+  // 同层间距500=平台420+留白80（同层平台互不重叠）；相邻层水平错位250 → 上下层条水平重叠170px，
+  // 站重叠区跳起225（跳高277.8）即可落到上层——每个平台均可从下层/地面到达。
   const STEP = M.layerStep; // 层高225
   const PW = M.platW;       // 平台宽420
-  const halfW = BASE_ARENA.w * 1.5; // 半场宽（全宽3600的一半）
-  const tiers: number[][] = [
-    [500, 900, 1300], // 第1层：3组/半场（基线距左墙）
-    [700, 1100],      // 第2层：2组/半场（错位于第1层组间）
-    [900],            // 第3层：1组/半场（居中）
-  ];
-  for (let L = 0; L < tiers.length; L++) {
-    const y = ARENA.ground - (L + 1) * STEP;
-    for (const cx of tiers[L]) {
-      list.push({ x: cx - PW / 2, y, w: PW, h: 24, solid: false });              // 左半
-      list.push({ x: ARENA.w - cx - PW / 2, y, w: PW, h: 24, solid: false });    // 右半（镜像）
+  const GAP = 80;           // 同层留白
+  const S = PW + GAP;       // 同层中心间距500
+  const mid = ARENA.w / 2;
+  for (let L = 1; L <= 10; L++) {
+    const y = ARENA.ground - L * STEP;
+    const n = 11 - L; // 本层条数
+    if (n % 2 === 1) {
+      // 奇数条数：居中1条 + 两侧对称（中间有平台）
+      list.push({ x: mid - PW / 2, y, w: PW, h: 24, solid: false });
+      for (let k = 1; k <= (n - 1) / 2; k++) {
+        list.push({ x: mid + k * S - PW / 2, y, w: PW, h: 24, solid: false }); // 右
+        list.push({ x: mid - k * S - PW / 2, y, w: PW, h: 24, solid: false }); // 左（镜像）
+      }
+    } else {
+      // 偶数条数：中缝两侧（中间留白）
+      for (let k = 0; k < n / 2; k++) {
+        list.push({ x: mid + (k + 0.5) * S - PW / 2, y, w: PW, h: 24, solid: false }); // 右
+        list.push({ x: mid - (k + 0.5) * S - PW / 2, y, w: PW, h: 24, solid: false }); // 左（镜像）
+      }
     }
   }
   PLATFORMS.length = 0;
@@ -801,6 +810,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       // E狙击锁定：施放后准心在对手贴图上追踪 delay 秒（期间持续旋转），随后放大缩小消失并结算伤害
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
+        p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
         p.abilityCd = ab.cooldown || CH.sniperpea.ability.cooldown;
         p.lockT = ab.delay || G.lock.delaySec;
         p.lockAnim = 0;
@@ -830,6 +840,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       // 并为Q减少 ceil(消耗能量/200) 秒冷却（剩余冷却降为负数则立刻冷却完成）
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
+        p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
         p.abilityCd = ab.cooldown || (ab.kind === 'heal' ? CH.ultimatespruce.ability.cooldown : CH.doomgatling.ability.cooldown);
         const energySpent = Math.floor(p.energy || 0);
         const amt = Math.ceil(energySpent * 1.5); // 回血量=1.5倍能量（向上取整）
@@ -845,6 +856,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       // E杨桃磁场：10秒冷却，自身周围600px磁场持续5秒（随自身移动），敌人在场内每0.1秒受20伤害
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
+        p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
         p.abilityCd = ab.cooldown || CH.ultimatestar.ability.cooldown;
         p.magT = ab.duration || CH.ultimatestar.ability.duration;
         p.magR = ab.radius || 600;
@@ -855,6 +867,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       // E魔法僚机（魔法猫尾草）：头顶上方200像素召唤僚机降落到角色高度，随后每0.15秒水平齐射一列3发
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
+        p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
         p.abilityCd = ab.cooldown || CH.magiccattail.ability.cooldown;
         summonDrone(m, p, 5); // 僚机持续5秒
         p.kick = 1;
@@ -863,6 +876,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       // E毁灭菇弹：向鼠标方向发射一发大毁灭子弹（本体不造成伤害），命中敌人或弹道消失时于该处触发[毁灭菇爆炸]
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
+        p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
         // 特殊状态中E冷却降为2.5秒，否则5秒
         p.abilityCd = (p.doomState > 0 && w.ult && w.ult.kind === 'selfblast') ? (w.ult.eCd || CH.doomgatling.ult.eCd) : CH.doomgatling.ability.cooldown;
         p.aimVec = aimUnit(p, inp);
@@ -881,6 +895,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       // E水晶扫射（究极仙人掌）：冷却10秒，1秒内向一个方向扇形扫射38发（0..45..0..-45..0，每发500伤害+50冻结值，150%大小）
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能施放
         p.abilityBuf = 0;
+        p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
         p.abilityCd = ab.cooldown || CH.ultimatecactus.ability.cooldown;
         p.sweepE = buildSweep(ab.duration || CH.ultimatecactus.ability.duration, inp, p); // E独立槽位：不覆盖进行中的Q扫射
         p.kick = 1;
@@ -890,6 +905,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       // 每帧实时瞄准鼠标；冻结只封锁新攻击，进行中的扫射不暂停（与仙人掌扫射同规则）
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能施放
         p.abilityBuf = 0;
+        p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
         p.abilityCd = ab.cooldown || CH.ultimatehelmetgatling.ability.cooldown;
         const dur = ab.duration || CH.ultimatehelmetgatling.ability.duration;
         p.sweepBurst = { left: Math.max(1, Math.round(dur / DT)) }; // 按帧数推进
@@ -909,6 +925,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       // 阳光不足200时按下无效（不消耗）
       if (p.abilityBuf > 0) {
         p.abilityBuf = 0;
+        p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
         const S = w.sun;
         const cost = ab.cost || (S && S.costE) || CH.solarcabbage.sun.costE;
         if (p.sun >= cost && !frozen) { // 完全冰冻中不能施放；阳光不足时按下无效（不消耗）
@@ -932,6 +949,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       }
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.abilityBuf = 0;
+        p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
         p.abilityCd = ab.cooldown || CH.ultimategatling.ability.cooldown;
         p.aimVec = aimUnit(p, inp);
         p.abilityQueue = Math.max(1, (ab.columns || 4) - 1);
@@ -994,7 +1012,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       }
     } else if (ult && ult.kind === 'spruceQ') {
       // Q永冻霜叶（究极杉叶）：冷却20秒，发射一发存在15秒全程追踪的杉叶子弹
-      // 接触不消失，每帧5伤害+1冻结值，为自身+1能量（存在时间不变）
+      // 接触不消失，每帧4伤害+1冻结值，为自身+1能量（存在时间不变）
       if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能攻击
         p.qBuf = 0;
         p.qCd = ult.cooldown || CH.ultimatespruce.ult.cooldown;
@@ -1201,7 +1219,7 @@ function applyKnock(p: Player, b: Bullet) {
   }
 }
 
-/** 大子弹消失散射（究极黑橄榄Q）：向前方180°（与子弹方向夹角±90°）内每18°散射6颗，直线飞行的小橄榄弹 */
+/** 大子弹消失散射（究极黑橄榄Q）：向前方180°（与子弹方向夹角±90°）内每18°散射6颗、沿射线依次错开24px（彼此有间隔），直线飞行的小橄榄弹 */
 function scatterOnDeath(m: Match, b: Bullet) {
   const UQ = CH.ultimatehelmetgatling.ult;
   const count = UQ.scCount || 6, stepDeg = UQ.scStepDeg || 18;
@@ -1210,8 +1228,9 @@ function scatterOnDeath(m: Match, b: Bullet) {
   for (let a = 0; a < count; a++) {
     const ang = start + a * (stepDeg * Math.PI / 180);
     const ux = Math.cos(ang), uy = Math.sin(ang);
+    const gap = constants.game.star.scatterGap; // 每颗沿射线依次错开24px（彼此有间隔，同旧版风格）
     m.bullets.push({
-      x: b.x + ux * 24, y: b.y + uy * 24,
+      x: b.x + ux * (a * gap), y: b.y + uy * (a * gap),
       vx: ux * BULLET_SPEED, vy: uy * BULLET_SPEED,
       owner: b.owner, life: G.bulletLife, dmg: b.scDmg || UQ.scDmg, bt: b.scBt, r: 0,
       knock: b.scKnock || UQ.scKnock, // 散射小弹同为【击退子弹】（击退点50）
@@ -1751,12 +1770,12 @@ export function aiInput(m, me) {
   me.abDelay = Math.max(0, (me.abDelay || 0) - DT);
   // E寒霜回涌（究极杉叶）：攒够300能量或血量低于40%且有能量时才施放（避免0能量空放浪费冷却）
   const healReady = kind === 'heal' && ((me.energy || 0) >= 300 || ((me.energy || 0) > 0 && me.hp < (me.hpMax || MAX_HP) * 0.4));
-  // E天降神光（究极太阳神）：每0.25秒检测一次，阳光>=消耗(150)且看到敌人才施放（E无冷却，避免浪费阳光空放）
+  // E天降神光（究极太阳神）：每0.25秒检测一次，敌人在视野范围内（canSee）且阳光大于等于消耗(150)才施放（E无冷却，避免浪费阳光空放）
   me.sunCheckT = Math.max(0, (me.sunCheckT == null ? 0 : me.sunCheckT) - DT);
   let sunReady = false;
   if (kind === 'sunmeteorE' && me.sunCheckT <= 0) {
     me.sunCheckT = 0.25; // 0.25秒检测周期
-    sunReady = (me.sun || 0) >= ((ab.ability && ab.ability.cost) || CH.solarcabbage.sun.costE) && canSee;
+    sunReady = (me.sun || 0) >= ((ab.ability && ab.ability.cost) || CH.solarcabbage.sun.costE) && canSee; // 阳光大于等于150
   }
   // 冻结期间不备射（同上，避免解冻后E永远施放不出）
   // 太阳神：已进入备射状态（abPend）时维持abReady，等待反应延迟出手（周期检测只触发新备射）

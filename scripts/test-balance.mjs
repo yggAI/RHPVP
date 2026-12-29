@@ -322,20 +322,20 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   const m = createMatch(120, [CHARACTERS[1].weapon, CHARACTERS[0].weapon, CHARACTERS[2].weapon], { melee: 3 });
   ok(m.players.length === 3 && m.melee === 3, `大混战3名CPU（实际${m.players.length}，melee=${m.melee}）`);
   ok(ARENA.w === 3200 * 3, `地图宽3倍（w=${ARENA.w}）`);
-  ok(ARENA.h === Math.round(1800 * 3 * 0.4) && ARENA.ground === Math.round(1720 * 3 * 0.4), `高度削减60%（h=${ARENA.h}，ground=${ARENA.ground}）`);
+  ok(ARENA.h === 1800 * 3 && ARENA.ground === 1720 * 3, `大地图高度取消削减（h=${ARENA.h}，ground=${ARENA.ground}）`);
   const nonSolid = PLATFORMS.filter((pl) => !pl.solid);
-  ok(nonSolid.length === 12, `金字塔平台12条（3层6/4/2镜像，实际${nonSolid.length}）`);
-  // 金字塔可达性：每层垂直间隔=225（跳高277.8），逐层从下层可达
+  ok(nonSolid.length === 55, `居中单金字塔55条（L1=10…L10=1，实际${nonSolid.length}）`);
+  // 金字塔可达性：层高225（跳高277.8）、相邻层水平重叠
   const STEPX = 225;
   const lvl = nonSolid.map((pl) => Math.round((ARENA.ground - pl.y) / STEPX));
   const lvls = new Set(lvl);
-  ok(lvls.has(1) && lvls.has(2) && lvls.has(3), `金字塔3层（层高225均可达：${[...lvls].sort().join(',')}）`);
+  ok(lvls.size === 10, `金字塔10层（${[...lvls].sort((a,b)=>a-b).join(',')}）`);
   ok(nonSolid.every((pl) => pl.y + pl.h <= ARENA.ground && pl.y > 0), `平台都在地面以上且在场内`);
   // 对称性：每条平台关于中线镜像存在（x+w/2 对称）
   const mid = ARENA.w / 2;
   const keyOf = (pl) => Math.round(pl.y) + ':' + Math.round(Math.abs(pl.x + pl.w / 2 - mid));
-  const keys = nonSolid.map(keyOf);
-  ok(keys.every((k) => keys.indexOf(k) !== keys.lastIndexOf(k)), `平台左右对称（中线${mid}）`);
+  const keys = nonSolid.filter((pl) => Math.abs(pl.x + pl.w / 2 - mid) > 1).map(keyOf); // 居中条（距中线0）自身即对称中心，排除
+  ok(keys.every((k) => keys.indexOf(k) !== keys.lastIndexOf(k)), `平台左右对称（居中条除外，中线${mid}）`);
   // 固定分布：再建一局大混战，平台逐条一致
   const snapA = PLATFORMS.map((pl) => `${pl.x},${pl.y},${pl.w},${pl.h},${pl.solid}`).join('|');
   createMatch(130, [CHARACTERS[1].weapon, CHARACTERS[0].weapon, CHARACTERS[2].weapon], { melee: 3 });
@@ -439,18 +439,45 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   stepMatch(m5, [{}, aiInput(m5, sn), {}]);
   ok(sn.lockTarget != null && sn.lockTarget !== oldT && m5.players[sn.lockTarget].hp > 0,
     `锁定目标死亡后自动切最近存活者（${oldT}→${sn.lockTarget}）`);
-  // 太阳神CPU：阳光>=150时0.25秒检测周期内释放E（流星出现）
+  // 太阳神CPU：每0.25秒判定，敌人在视野范围内且阳光大于等于150时释放E（放完E后可再次施放）
   const m6 = createMatch(125, [CHARACTERS[8].weapon, CHARACTERS[8].weapon, CHARACTERS[8].weapon], { melee: 3 }); // 索引8=究极太阳神
   m6.phase = 'fight';
-  for (const p of m6.players) { p.sun = 200; }
   // 三人拉近（canSee视野950内）
   for (const p of m6.players) { p.x = 4800 + p.i * 200; p.y = ARENA.ground; }
+  for (const p of m6.players) { p.sun = 150; } // 刚好150（>=150）
   let meteor = false;
   for (let t = 0; t < 60 * 2 && !meteor; t++) {
     stepMatch(m6, m6.players.map((p) => aiInput(m6, p)));
     meteor = m6.bullets.some((b) => b.sunMeteor);
+    for (const p of m6.players) if (!meteor) p.sun = Math.max(p.sun, 150); // 保持≥150
   }
-  ok(meteor, `太阳神CPU阳光>=150释放E（2秒内出现流星）`);
+  ok(meteor, `太阳神CPU阳光>=150且敌人在视野内释放E（2秒内出现流星）`);
+  // 连续施放：放完E后（abPend清除、边沿恢复）再次满足条件应能再次施放
+  let meteorCount = 0;
+  m6.bullets = m6.bullets.filter((b) => !b.sunMeteor);
+  for (const p of m6.players) { p.sun = 200; }
+  for (let t = 0; t < 60 * 2.5; t++) {
+    stepMatch(m6, m6.players.map((p) => aiInput(m6, p)));
+    if (m6.bullets.some((b) => b.sunMeteor)) {
+      meteorCount++;
+      m6.bullets = m6.bullets.filter((b) => !b.sunMeteor);
+      for (const p of m6.players) p.sun = 200; // 立即回满：验证可连续施放
+    }
+  }
+  ok(meteorCount >= 2, `放完E后可再次施放（2.5秒内施放${meteorCount}次）`);
+  // 敌人在视野外：不释放（拉远到视野950外）
+  const m6b = createMatch(129, [CHARACTERS[8].weapon, CHARACTERS[8].weapon], {});
+  m6b.phase = 'fight';
+  m6b.players[0].sun = 200;
+  m6b.players[0].x = 400; m6b.players[0].y = 1600;
+  m6b.players[1].x = 400 + 1200; m6b.players[1].y = 1600; // 距离1200 > 视野950
+  let meteorFar = false;
+  for (let t = 0; t < 60 * 1.2 && !meteorFar; t++) {
+    stepMatch(m6b, [{}, {}]);
+    meteorFar = m6b.bullets.some((b) => b.sunMeteor);
+    m6b.players[0].sun = 200; // 保持≥150（抵消自动增长差异）
+  }
+  ok(!meteorFar, `敌人在视野范围外不释放E`);
   // 死亡清残留：磁场玩家死亡后magT清零（无特效残留）
   const m7 = createMatch(126, [CHARACTERS[1].weapon, CHARACTERS[1].weapon, CHARACTERS[1].weapon], { melee: 3 });
   m7.phase = 'fight';

@@ -269,7 +269,7 @@ function viewFromMatch(m: Match) {
     scores: m.scores,
     cd: m.countdown,
     players: m.players.map((p: any) => ({
-      x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, f: p.facing,
+      x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, hm: p.hpMax || MAX_HP, f: p.facing,
       og: p.onGround, inv: p.hurtTimer > 0 ? 1 : 0, k: p.kick, d: p.dead, st: p.animState, dm: p.dummy ? 1 : 0, drn: p.drs || 0,
       e: Math.round(p.abilityCd * 10) / 10, lk: p.lockT || 0, la: p.lockAnim || 0,
       qk: p.qLockT || 0, qa: p.qLockAnim || 0,
@@ -296,7 +296,7 @@ function viewFromSnap(s: any) {
     scores: s.scores,
     cd: s.cd,
     players: s.p.map((p: any) => ({
-      x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, f: p.f,
+      x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, hm: p.hm || p.maxHp, f: p.f,
       og: p.og === 1, inv: p.inv === 1, k: p.k, d: p.d === 1, st: p.st, dm: p.dm || 0, drn: p.drn || 0,
       e: p.e || 0, lk: p.lk || 0, la: p.la || 0, qk: p.qk || 0, qa: p.qa || 0, qc: p.qc || 0, qd: p.qd || 0,
       ds: p.ds || 0,
@@ -327,7 +327,7 @@ function lerpView(a: any, b: any, t: number) {
     out.players.push({
       x: pa.x + (pb.x - pa.x) * t,
       y: pa.y + (pb.y - pa.y) * t,
-      vx: pb.vx, vy: pb.vy, hp: pb.hp, f: pb.f,
+      vx: pb.vx, vy: pb.vy, hp: pb.hp, hm: pb.hm || pb.maxHp, f: pb.f,
       og: pb.og, inv: pb.inv, k: pb.k, d: pb.d, st: pb.st, dm: pb.dm || 0, drn: pb.drn || 0,
       e: pb.e || 0, lk: pb.lk || 0, la: pb.la || 0, qk: pb.qk || 0, qa: pb.qa || 0, qc: pb.qc || 0, qd: pb.qd || 0,
       ds: pb.ds || 0,
@@ -695,7 +695,7 @@ function handlePhaseChange() {
 function updateHud() {
   const m = state.match;
   if (!m) return;
-  const pct = (hp: number) => Math.max(0, Math.min(100, (hp / MAX_HP) * 100)) + '%';
+  const pct = (hp: number, max?: number) => Math.max(0, Math.min(100, (hp / (max || MAX_HP)) * 100)) + '%';
   const h1 = $('hp-p1'), h2 = $('hp-p2'), s1 = $('stam-p1'), s2 = $('stam-p2');
   const rs = $('round-score'), rl = $('round-label');
   if (m.melee) {
@@ -737,7 +737,7 @@ function updateSunText(el: HTMLElement | null, sun: number) {
 }
 
 function updateHudFromSnap(s: any) {
-  const pct = (hp: number) => Math.max(0, Math.min(100, (hp / MAX_HP) * 100)) + '%';
+  const pct = (hp: number, max?: number) => Math.max(0, Math.min(100, (hp / (max || MAX_HP)) * 100)) + '%';
   const h1 = $('hp-p1'), h2 = $('hp-p2'), s1 = $('stam-p1'), s2 = $('stam-p2');
   const rs = $('round-score'), rl = $('round-label');
   if (h1) h1.style.width = pct(s.p[0].hp);
