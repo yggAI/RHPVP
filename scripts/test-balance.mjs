@@ -184,7 +184,7 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   }
   ok(bigHits === 60, `12发大子弹各命中敌人5次后消失（可为同一敌人，1帧冷却，实际${bigHits}次）`);
   ok(scHits >= 0, `散射小子弹正常命中木桩（${scHits}次，机制性附带）`);
-  ok(seenSc4.size === 72, `12发各散射6颗共72颗（实际${seenSc4.size}）`);
+  ok(seenSc4.size === 792, `12发各散射66颗（11方向×6颗）共792颗（实际${seenSc4.size}）`);
   // 寿命到期散射：1.5秒寿命到期也散射（12发无命中场景）
   const m3 = createMatch(109, [CHARACTERS[OLIVE].weapon, { type: 'none' }]);
   for (let t = 0; t < 200; t++) stepMatch(m3, [{}, {}]);
@@ -196,7 +196,7 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
     m3.bullets.forEach(b => { if (b.owner === 0 && b.bt === OLIVE_BT) seenSc3.add(b); });
     stepMatch(m3, [{}, {}]);
   }
-  ok(seenSc3.size === 72, `寿命1.5秒到期后12发全部散射共72颗（实际${seenSc3.size}）`);
+  ok(seenSc3.size === 792, `寿命1.5秒到期后12发全部散射共792颗（实际${seenSc3.size}）`);
   // E期间受伤减半：对手狙击单发普攻1000 → 实际500（单发武器避免连发多弹干扰）；E结束后恢复
   const m2 = createMatch(108, [CHARACTERS[OLIVE].weapon, CHARACTERS[2].weapon]);
   for (let t = 0; t < 200; t++) stepMatch(m2, [{}, {}]);
@@ -276,6 +276,10 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   const hpB = foe2.hp;
   for (let t = 0; t < 60 && m2.bullets.some(b => b.meteor && b.owner === 0); t++) stepMatch(m2, [{}, {}]);
   ok(hpB - foe2.hp === 1500, `流星落地对200内敌人1500伤害（实际${hpB - foe2.hp}）`);
+  // 阳光上限1500：置1490后3.5秒自动+25 → 钳到1500
+  me2.sun = 1490;
+  for (let t = 0; t < 60 * 3.5; t++) stepMatch(m2, [{}, {}]);
+  ok(me2.sun === 1500, `阳光上限1500（实测${me2.sun}）`);
   ok(!m2.bullets.some(b => b.bt === SUNMETEOR_BT || (b.owner === 0 && b.bt === CABBAGE_BT && b.meteor)), '爆炸后无散射子弹（与杨桃流星不同）');
   // Q：开局冷却20秒；白盒清冷却后施放：5发流星落点在自身300内 + 特殊状态8秒 + 光圈
   for (let t = 0; t < 60 * 21 && me2.qCd > 0; t++) stepMatch(m2, [{}, {}]);
@@ -299,7 +303,7 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   }
   ok(me2.sun - sB === 50, `特殊状态自动阳光翻倍（3秒+${me2.sun - sB}）`);
   ok(auraSpawned === 4, `每0.75秒扩散一圈（3秒新生成${auraSpawned}圈+首圈共5圈）`);
-  // 光圈扩散速度50%弹速、最大1000后消散；碰敌人每帧50伤害+5阳光（翻倍10）
+  // 光圈扩散速度50%弹速、最大1000后消散；碰敌人每帧20伤害+5阳光（翻倍10）
   const ring = m2.auras[0];
   const rBefore = ring.r;
   stepMatch(m2, [{}, {}]);
@@ -310,7 +314,7 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
     stepMatch(m2, [{}, {}]);
     foe2.x = ring.x + ring.r + 10; foe2.y = ring.y + 34.75; // 每帧保持贴圈
   }
-  ok(hpB2 - foe2.hp >= 400, `敌人碰光圈每帧50伤害（10帧共${hpB2 - foe2.hp}）`);
+  ok(hpB2 - foe2.hp >= 160 && hpB2 - foe2.hp <= 220, `敌人碰光圈每帧20伤害（10帧共${hpB2 - foe2.hp}≈200）`);
   ok(me2.sun - sB2 >= 80, `碰到光圈获得阳光（10帧共+${me2.sun - sB2}，特殊状态每帧10）`);
   // 光圈到1000消散：推进至全部超时
   for (let t = 0; t < 60 * 14; t++) stepMatch(m2, [{}, {}]);

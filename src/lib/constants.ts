@@ -35,6 +35,7 @@ export const constants = {
     freeze: { duration: 1.5, critBase: 500, critStep: 100, slowMul: 0.75 }, // 【冻结】时长/临界/每次+100/减速75%
     trackRadius: 150,           // 【追踪子弹】索敌半径
     spruce: { contactRadius: 18, freezeAdd: 1, energyAdd: 1 }, // 究极云杉接触判定/每帧冻结值/每帧能量
+    hitFxPerFrame: 3, // 掉血粒子特效：同一角色每帧最多3份（一份=一次粒子爆发）
     sunmeteor: { dropHeight: 900 },  // 太阳神流星起始高度（正上方坠下）
     star: {
       contactRadius: 12,
@@ -158,14 +159,14 @@ export const constants = {
       ability: { kind: 'sweepburst', cooldown: 8, startCd: 8, duration: 1.5, perFrame: 2, spread: 10, dmg: 80, bullet: 'olive', knock: 50, dmgRed: 0.5, speedMul: 2 },
       // Q重型橄榄弹：16秒冷却，12连发大子弹（间隔0.15秒，每发实时指向鼠标）；
       // 每发命中冷却1帧、命中敌人5次后消失（可为同一敌人），
-      // 消失时向前方180°（与子弹方向夹角正负90度）内每18°散射6颗小子弹（无范围伤害特效）
-      ult: { kind: 'bigshot', cooldown: 16, startCd: 16, shots: 12, interval: 0.15, dmg: 300, bullet: 'oliveBig', size: 122.5, pierce: 5, knock: 200, life: 1.5, scCount: 6, scStepDeg: 18, scDmg: 80, scBullet: 'olive', scKnock: 50 },
+      // 消失时向前方180°（与子弹方向夹角±90°）内每18°一个方向、每方向散射6颗小子弹（沿射线依次错开24px，彼此有间隔）
+      ult: { kind: 'bigshot', cooldown: 16, startCd: 16, shots: 12, interval: 0.15, dmg: 300, bullet: 'oliveBig', size: 122.5, pierce: 5, knock: 200, life: 1.5, scCount: 6, scStepDeg: 18, scSpanDeg: 180, scDmg: 80, scBullet: 'olive', scKnock: 50 },
     },
     solarcabbage: {
       // 【投手类子弹】：受重力，出膛时按初速度解算击中鼠标位置的抛物线（两解取与水平夹角小的），遇地面消失
       type: 'lob', count: 5, dmg: 300, cooldown: 2, interval: 0.15, bullet: 'cabbage', speedMul: 1.75, lob: true,
       // 阳光系统：每3秒自动获得25阳光；子弹击中敌人获得20阳光；E消耗150；特殊状态期间获取翻倍
-      sun: { autoGain: 25, autoInterval: 3, hitGain: 20, costE: 150, stateMul: 2 },
+      sun: { autoGain: 25, autoInterval: 3, hitGain: 20, costE: 150, stateMul: 2, max: 1500 }, // 阳光上限1500
       ai: { prefDist: 380, prefRange: 120 },
       // E天降神光：无冷却，消耗150阳光，向鼠标位置砸下600px流星（正上方坠下，速度200%弹速），落地对200px内敌人1500伤害；
       // E徽标显示当前阳光数/badgeDenom(150)，阳光>badgeReadyAt(150)时亮
@@ -173,7 +174,7 @@ export const constants = {
       // Q圣光降临：20秒冷却，自身半径300px内随机砸下5发同E的流星，进入8秒特殊状态：
       // 阳光获取翻倍；每0.75秒在自身处扩散淡金色光圈（扩散速度50%弹速，最大半径1000），
       // 敌人碰到光圈每帧受50伤害、自己获得5阳光（特殊状态翻倍为10）；光圈碰到敌人不消失，扩至最大后消散
-      ult: { kind: 'sunstate', cooldown: 20, startCd: 20, meteors: 5, meteorSpread: 300, stateDur: 8, auraEvery: 0.75, auraSpeedMul: 0.5, auraMax: 1000, auraDmg: 50, auraSunGain: 5, auraWidth: 12, bullet: 'sunmeteor' },
+      ult: { kind: 'sunstate', cooldown: 20, startCd: 20, meteors: 5, meteorSpread: 300, stateDur: 8, auraEvery: 0.75, auraSpeedMul: 0.5, auraMax: 1000, auraDmg: 20, auraSunGain: 5, auraWidth: 12, bullet: 'sunmeteor' },
     },
   },
 

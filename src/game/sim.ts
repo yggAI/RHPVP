@@ -298,6 +298,7 @@ export function resetRound(m: Match) {
 export function stepMatch(m: Match, inputs: InputState[]) {
   m.tick++;
   m.fx.length = 0;
+  for (const pl of m.players) pl.hitFxN = 0; // 掉血粒子每帧计数重置
 
   if (m.phase === 'countdown') {
     m.phaseTimer -= DT;
@@ -338,7 +339,8 @@ export function stepMatch(m: Match, inputs: InputState[]) {
 function addSun(m: Match, p: Player, n: number) {
   const w = m.weapons[p.i];
   const mul = p.qStateT > 0 ? ((w && w.sun && w.sun.stateMul) || 2) : 1;
-  p.sun += n * mul;
+  const max = (w && w.sun && w.sun.max) || 1500; // 阳光上限1500
+  p.sun = Math.min(max, p.sun + n * mul);
 }
 
 /** 阳光系统（究极太阳神）：每3秒自动获得阳光；Q特殊状态光圈扩散/碰撞/伤害 */
@@ -1192,6 +1194,13 @@ function recordDummy(m: Match, target: Player, dmg: number) {
 
 /** 统一伤害结算：应用受伤减免（究极黑橄榄E期间 dmgRed=0.5 → 实际伤害×50%），并记录木桩统计。
  * 所有对敌人的直接伤害都应经此函数（击退为位移不在此列）。 */
+/** 掉血粒子特效：同一角色每帧最多爆出3份（一份=一次粒子爆发；多次受击合并，防粒子风暴） */
+function pushHitFx(m: Match, p: Player, x: number, y: number, dir: number) {
+  if ((p.hitFxN || 0) >= constants.game.hitFxPerFrame) return;
+  p.hitFxN = (p.hitFxN || 0) + 1;
+  m.fx.push({ t: 'hit', x, y, dir });
+}
+
 function dealDamage(m: Match, target: Player, dmg: number, srcI?: number) {
   if (m.br != null && srcI != null) {
     const prey = m.br.prey;
@@ -1219,22 +1228,26 @@ function applyKnock(p: Player, b: Bullet) {
   }
 }
 
-/** 大子弹消失散射（究极黑橄榄Q）：向前方180°（与子弹方向夹角±90°）内每18°散射6颗、沿射线依次错开24px（彼此有间隔），直线飞行的小橄榄弹 */
+/** 大子弹消失散射（究极黑橄榄Q）：向前方180°（与子弹方向夹角±90°）内每18°一个方向、每方向散射6颗、沿射线依次错开24px（彼此有间隔），直线飞行的小橄榄弹 */
 function scatterOnDeath(m: Match, b: Bullet) {
   const UQ = CH.ultimatehelmetgatling.ult;
-  const count = UQ.scCount || 6, stepDeg = UQ.scStepDeg || 18;
-  const base = Math.atan2(b.vy || 0, b.vx || 1); // 原子弹飞行方向
-  const start = base - ((count - 1) / 2) * (stepDeg * Math.PI / 180); // 居中对称
-  for (let a = 0; a < count; a++) {
-    const ang = start + a * (stepDeg * Math.PI / 180);
+  const per = UQ.scCount || 6, stepDeg = UQ.scStepDeg || 18; // 每方向6颗、每18°一个方向
+  const span = (UQ.scSpanDeg || 180) * Math.PI / 180;        // 前方180°（±90°）
+  const base = Math.atan2(b.vy || 0, b.vx || 1);             // 原子弹飞行方向
+  const rays = Math.max(1, Math.round(span / (stepDeg * Math.PI / 180)) + 1); // 11个方向
+  const start = base - span / 2;
+  const gap = constants.game.star.scatterGap; // 每方向内6颗沿射线依次错开24px（彼此有间隔，同旧版风格）
+  for (let r = 0; r < rays; r++) {
+    const ang = start + r * (stepDeg * Math.PI / 180);
     const ux = Math.cos(ang), uy = Math.sin(ang);
-    const gap = constants.game.star.scatterGap; // 每颗沿射线依次错开24px（彼此有间隔，同旧版风格）
-    m.bullets.push({
-      x: b.x + ux * (a * gap), y: b.y + uy * (a * gap),
-      vx: ux * BULLET_SPEED, vy: uy * BULLET_SPEED,
-      owner: b.owner, life: G.bulletLife, dmg: b.scDmg || UQ.scDmg, bt: b.scBt, r: 0,
-      knock: b.scKnock || UQ.scKnock, // 散射小弹同为【击退子弹】（击退点50）
-    });
+    for (let k = 0; k < per; k++) {
+      m.bullets.push({
+        x: b.x + ux * (k * gap), y: b.y + uy * (k * gap),
+        vx: ux * BULLET_SPEED, vy: uy * BULLET_SPEED,
+        owner: b.owner, life: G.bulletLife, dmg: b.scDmg || UQ.scDmg, bt: b.scBt, r: 0,
+        knock: b.scKnock || UQ.scKnock, // 散射小弹同为【击退子弹】（击退点50）
+      });
+    }
   }
 }
 
@@ -1411,7 +1424,7 @@ function stepBullets(m: Match) {
           }
           const owner = m.players[b.owner];
           if (owner) owner.energy = (owner.energy || 0) + (b.energyAdd || G.spruce.energyAdd); // 为自身+1能量
-          m.fx.push({ t: 'hit', x: b.x, y: b.y, dir: Math.sign(b.vx) || 0 });
+          pushHitFx(m, foe, b.x, b.y, Math.sign(b.vx) || 0);
         }
       }
       b.x += b.vx * DT; // 980px/s单步位移16.3px，小于判定框半宽，无需分段
@@ -1447,7 +1460,7 @@ function stepBullets(m: Match) {
               cattailHit(m, m.players[b.owner], b);
               p.hurtTimer = G.hurt.hit;
               if (!p.dummy) { p.vx += Math.sign(b.vx) * G.knockback.impulse; p.vy = Math.min(p.vy, G.knockback.lift); } // 木桩不移动：免击退
-              m.fx.push({ t: 'hit', x: b.x, y: b.y, dir: Math.sign(b.vx) });
+              pushHitFx(m, p, b.x, b.y, Math.sign(b.vx));
               doomBlast(m, b.x, b.y, b.owner);
               b.shell = false;
             } else {
@@ -1474,7 +1487,7 @@ function stepBullets(m: Match) {
               }
               const owner = m.players[b.owner];
               if (owner && owner.qCharges !== undefined) owner.qCharges++; // 普攻命中积攒1点Q充能（无上限）
-              m.fx.push({ t: 'hit', x: b.x, y: b.y, dir: Math.sign(b.vx) });
+              pushHitFx(m, p, b.x, b.y, Math.sign(b.vx));
             }
             // 穿透弹（究极黑橄榄大子弹）：命中后不消失，剩余次数-1；次数耗尽才消失
             if (b.pierce != null) {
@@ -1510,7 +1523,7 @@ function doomBlast(m: Match, x: number, y: number, owner: number) {
       dealDamage(m, p, DMG, owner); // 应用受伤减免
       cattailHit(m, m.players[owner]);
       p.hurtTimer = G.hurt.hit;
-      m.fx.push({ t: 'hit', x: p.x, y: p.y - 34.75, dir: Math.sign(p.x - x) || 0 });
+      pushHitFx(m, p, p.x, p.y - 34.75, Math.sign(p.x - x) || 0);
     }
   }
   m.fx.push({ t: 'doomblast', x, y, dir: 0 });
@@ -1527,7 +1540,7 @@ function starMeteorBlast(m: Match, x: number, y: number, owner: number, b: Bulle
       dealDamage(m, p, b.blastDmg, owner); // 应用受伤减免
       cattailHit(m, m.players[b.owner], b);
       p.hurtTimer = G.hurt.hit;
-      m.fx.push({ t: 'hit', x: p.x, y: p.y - 34.75, dir: Math.sign(p.x - x) || 0 });
+      pushHitFx(m, p, p.x, p.y - 34.75, Math.sign(p.x - x) || 0);
     }
   }
   m.fx.push({ t: b.sunMeteor ? 'sunblast' : 'starmeteor', x, y, dir: 0 });

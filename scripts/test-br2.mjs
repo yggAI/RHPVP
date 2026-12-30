@@ -112,7 +112,18 @@ if (small.length) {
   const base = Math.atan2(400 - 700, 3000 - 200); // 指向(3000,400)
   const angles = small.map(b => Math.atan2(b.vy, b.vx) * 180 / Math.PI);
   const dev = angles.map(a => { let d = a - base * 180 / Math.PI; while (d > 180) d -= 360; while (d < -180) d += 360; return d; });
-  ok(dev.every(d => Math.abs(d) <= 46.5), `散射角度在前方±45°内（偏差[${dev.map(d => d.toFixed(0)).join(',')}]）`);
+  ok(dev.every(d => Math.abs(d) <= 91), `散射方向在前方±90°内（11方向）`);
+  ok(small.length === 66, `每18°一个方向×每方向6颗=66颗（实际${small.length}）`);
+  // 同方向6颗沿射线依次错开24px（有间隔）：取第一个方向（dev=-90°）的子弹
+  const firstRay = small.filter((b, i) => Math.abs(dev[i] + 90) < 2); // 浮点容差
+  ok(firstRay.length === 6, `单方向6颗（${firstRay.length}）`);
+  if (firstRay.length === 6) {
+    // 同方向6颗沿射线依次错开24px：两两间距最小≈24、最大≈120
+    const dd = firstRay.flatMap((a, i) => firstRay.slice(i + 1).map(b => Math.hypot(a.x - b.x, a.y - b.y)));
+    const dmin = Math.min(...dd), dmax = Math.max(...dd);
+    ok(Math.abs(dmin - 24) < 2 && Math.abs(dmax - 120) < 2,
+      `同方向6颗依次错开24px（最小${dmin.toFixed(0)}/最大${dmax.toFixed(0)}）`);
+  }
 }
 // √N伤害倍率参数
 ok(Math.sqrt(3).toFixed(3) === '1.732', `√N倍率（√3≈1.732）`);
