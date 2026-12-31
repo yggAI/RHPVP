@@ -1255,11 +1255,11 @@ function bootOnce() {
       loadImage('/assets/ref/starmeteor.png'), loadImage('/assets/ref/dummy.png'),
       loadImage('/assets/ref/cattail-bullet.png'), loadImage('/assets/ref/cactusb.png'),
       loadImage('/assets/ref/olive-bullet.png'), loadImage('/assets/ref/olive-big.png'),
-      loadImage('/assets/ref/cattail-fly.png'), loadImage('/assets/fx/doom_blast.png'),
+      loadImage('/assets/ref/icegodmelon-bullet.png'), loadImage('/assets/ref/nebula.png'), loadImage('/assets/ref/cattail-fly.png'), loadImage('/assets/fx/doom_blast.png'),
       loadImage('/assets/ref/crosshair.png'), loadImage('/assets/ref/accurate_heart.png'),
       loadImage('/assets/ref/sunbullet.png'), loadImage('/assets/ref/sunmeteor.png'),
-    ]).then(([doom, doomBig, cherry, pea, spruce, star, meteor, dummy, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor]) => {
-      Object.assign(assets, { doom, doomBig, cherry, pea, spruce, star, meteor, dummy, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor });
+    ]).then(([doom, doomBig, cherry, pea, spruce, star, meteor, dummy, iceBullet, nebula, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor]) => {
+      Object.assign(assets, { doom, doomBig, cherry, pea, spruce, star, meteor, dummy, iceBullet, nebula, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor });
       if (state.renderer) applyAssets(state.renderer);
       reapplyRoster();
     }).catch((e) => console.error('[boot] 资源加载失败', e)),
@@ -1289,6 +1289,8 @@ function applyAssets(r: Renderer) {
   if (assets.olive) r.setBulletImage(assets.olive, 11);
   if (assets.oliveBig) r.setBulletImage(assets.oliveBig, 12);
   if (assets.sunBullet) r.setBulletImage(assets.sunBullet, 13);
+  if (assets.iceBullet) r.setBulletImage(assets.iceBullet, 15); // 究极冰神西瓜冰瓜弹
+  if (assets.nebula) r.nebulaImg = assets.nebula; // 究极冰神西瓜Q极寒星云（青蓝云贴图）
   if (assets.sunMeteor) r.setBulletImage(assets.sunMeteor, 14);
   if (assets.drone) r.droneImg = assets.drone;
   if (assets.doomBlast) r.setDoomBlastImage(assets.doomBlast);

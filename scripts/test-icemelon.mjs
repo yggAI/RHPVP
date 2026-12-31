@@ -90,12 +90,25 @@ const sp = Math.hypot(neb.vx, neb.vy);
 ok(Math.abs(sp - constants.game.moveSpeed * 0.75) < 1, `星云速度75%玩家移速（${sp.toFixed(0)} vs ${constants.game.moveSpeed * 0.75}）`);
 ok(Math.abs(neb.life - 8) < 0.05, `星云存在8秒`);
 // 移动方向朝鼠标（向右）
-ok(neb.vx > 0 && Math.abs(neb.vy) < 5, `沿鼠标方向移动（向右，vx=${neb.vx.toFixed(0)} vy=${neb.vy.toFixed(0)}）`);
+// 持续朝当前鼠标方向：方向角与(鼠标-星云)方向一致
+const aim = Math.atan2((GROUND - 34.75) - neb.y, 2000 - neb.x);
+const vel = Math.atan2(neb.vy, neb.vx);
+ok(Math.abs(vel - aim) < 0.15 && Math.abs(Math.hypot(neb.vx, neb.vy) - constants.game.moveSpeed * 0.75) < 2, `持续朝当前鼠标方向移动（速度75%移速，方向偏差${(Math.abs(vel - aim) * 180 / Math.PI).toFixed(1)}°）`);
+const nebX0 = neb.x, nebY0 = neb.y;
+// 让星云飞0.6秒（36帧）验证位移
+for (let t = 0; t < 36; t++) stepMatch(m5, [{ mx: 2000, my: GROUND - 34.75 }, {}]);
+ok(Math.abs(neb.x - nebX0 - constants.game.moveSpeed * 0.75 * 0.6) < 8, `星云0.6秒位移正确（${(neb.x - nebX0).toFixed(0)}px ≈ ${Math.round(constants.game.moveSpeed * 0.75 * 0.6)}）`);
+// 改变鼠标方向后星云跟随转向
+stepMatch(m5, [{}, { mx: 400, my: GROUND - 34.75 }]); // 仅R侧输入不影响
+stepMatch(m5, [{ mx: 400, my: neb.y }, {}]); // L侧鼠标改到星云正左方
+const vx2 = m5.nebulas[0].vx;
+ok(vx2 < -100, `星云跟随鼠标转向（新vx=${vx2.toFixed(0)}）`);
 // 每0.1秒生成1发：逐帧统计新生成弹（落地即消失，统计生成而非存活）
 let minVy = Infinity; let anyVx = null; const allSz = [];
 // 统计生成次数：以sz弹出现计（每帧快照去重用对象引用集合）
 let genCount = 0; const genSpan = [];
-let snapshot = new Set();
+let snapshot = new Set(m5.bullets.filter(b => b.owner === 0 && b.iceMelon && b.sz)); // 预置：排除位移窗口期间生成的旧弹
+m5.nebulas[0].t = 0; // 从整周期开始统计
 for (let t = 0; t < 36; t++) {
   stepMatch(m5, [{}, {}]);
   const now = new Set();
@@ -111,12 +124,22 @@ for (let t = 0; t < 36; t++) {
 }
 ok(genCount >= 5 && genCount <= 7, `0.6秒生成约6发（实际${genCount}）`);
 ok(anyVx === 0 && minVy <= 30.1, `生成弹无初速度（vx恒0，最小vy=${minVy.toFixed(1)}≈单帧重力30）`);
-ok(allSz.length > 0 && allSz.every(sz => sz >= 0.5 && sz <= 1.5), `弹大小50%~150%（样本${allSz.length}）`);
+const BD_IM = constants.ui.bulletDraw.icegodmelon; // 基准36.75
+ok(allSz.length > 0 && allSz.every(sz => sz >= BD_IM * 0.5 - 0.01 && sz <= BD_IM * 1.5 + 0.01), `弹大小=基准36.75×50%~150%（样本${allSz.length}，${Math.min(...allSz).toFixed(1)}~${Math.max(...allSz).toFixed(1)}）`);
 ok(genSpan.every(v => v), `弹在星云横向±150内生成`);
-ok(allSz.some(sz => sz < 0.85) && allSz.some(sz => sz > 1.15), `大小随机分布（min=${Math.min(...allSz).toFixed(2)} max=${Math.max(...allSz).toFixed(2)}）`);
+// 更长窗口（2秒）验证随机分布
+const szPool = [];
+let snap2 = new Set(m5.bullets.filter(b => b.owner === 0 && b.iceMelon && b.sz));
+for (let t = 0; t < 120; t++) {
+  stepMatch(m5, [{}, {}]);
+  for (const b of m5.bullets) {
+    if (b.owner === 0 && b.iceMelon && b.sz && !snap2.has(b)) { szPool.push(b.sz); snap2.add(b); }
+  }
+  snap2 = new Set([...snap2].filter(b => m5.bullets.includes(b)));
+}
+ok(szPool.some(sz => sz < BD_IM * 0.85) && szPool.some(sz => sz > BD_IM * 1.15), `大小随机分布（样本${szPool.length}，min=${(Math.min(...szPool) / BD_IM).toFixed(2)}x max=${(Math.max(...szPool) / BD_IM).toFixed(2)}x）`);
 
-// 星云移动：1秒后位移≈0.75×移速
-ok(Math.abs(neb.x - 400 - constants.game.moveSpeed * 0.75 * 0.6) < 8, `星云0.6秒位移正确（${(neb.x - 400).toFixed(0)}px ≈ ${Math.round(constants.game.moveSpeed * 0.75 * 0.6)}）`);
+
 
 // ===== 超时空移速 =====
 const m6 = createMatch(406, [CHARACTERS[0].weapon, CHARACTERS[0].weapon], {});

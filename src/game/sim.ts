@@ -329,6 +329,7 @@ export function stepMatch(m: Match, inputs: InputState[]) {
       const inp = (m.phase === 'fight' && inputs[i]) ? inputs[i] : { left: false, right: false, jump: false, shoot: false };
       stepPlayer(m, p, inp);
     }
+    m.curInputs = inputs; // 星云等持续实体读取当前帧鼠标（究极冰神西瓜Q持续朝鼠标移动）
     stepSun(m);     // 阳光系统（究极太阳神）：自动获取 + 光圈推进与碰撞
     stepNebulas(m); // 极寒星云（究极冰神西瓜Q）：移动 + 定期生成冰瓜弹
     stepBullets(m);
@@ -1376,6 +1377,13 @@ function stepNebulas(m: Match) {
     const n = m.nebulas[i];
     const ow = m.players[n.ow];
     if (ow && ow.dead) { m.nebulas.splice(i, 1); continue; } // 主人死亡：星云立即消散
+    // 持续朝施放者当前鼠标方向移动（速度恒定75%玩家移速）
+    const cin = (m as any).curInputs && (m as any).curInputs[n.ow];
+    if (cin && cin.mx != null && cin.my != null) {
+      const sp = constants.game.moveSpeed * (CH.icegodmelon.ult.speedMul || 0.75);
+      const dx = cin.mx - n.x, dy = cin.my - n.y, L = Math.hypot(dx, dy);
+      if (L > 1) { n.vx = dx / L * sp; n.vy = dy / L * sp; }
+    }
     n.x += n.vx * DT;
     n.y += n.vy * DT;
     n.life -= DT;
@@ -1385,12 +1393,12 @@ function stepNebulas(m: Match) {
       n.t = 0;
       const U = CH.icegodmelon.ult;
       const bx = clamp(n.x + (m.rnd() * 2 - 1) * U.spawnHalf, 20, ARENA.w - 20);
-      const sz = U.sizeMin + m.rnd() * (U.sizeMax - U.sizeMin); // 50%~150%大小
+      const szMul = U.sizeMin + m.rnd() * (U.sizeMax - U.sizeMin); // 50%~150%倍率
       m.bullets.push({
         x: bx, y: n.y,
         vx: 0, vy: 0, // 无初速度：仅受重力下落
         owner: n.ow, dmg: 0, bt: BULLET_TYPES.indexOf('icegodmelon'), r: 0,
-        life: 1.5, lob: true, sz,
+        life: 1.5, lob: true, sz: constants.ui.bulletDraw.icegodmelon * szMul, // 绝对绘制尺寸=基准36.75×倍率
         iceMelon: true, fzAdd: G.iceMelon.fzAdd,
         blastR: G.iceMelon.blastR, blastDmg: G.iceMelon.blastDmg,
       });
