@@ -179,6 +179,7 @@ export function createMatch(seed = 1, weapons?: WeaponDef[], opts: Record<string
     bullets: [],
     drones: [], // 僚机（魔法猫尾草E/Q）：{ow, x, y, state, fireT, life}
     auras: [],  // 圣光降临光圈（究极太阳神Q）：{x, y, r, ow}——向外扩散，最大半径后消散
+    nebulas: [], // 极寒星云（究极冰神西瓜Q）：{x, y, vx, vy, life, t, ow}——移动+定期生成冰瓜弹
     fx: [],
     rnd,
     countdown: 3,
@@ -288,6 +289,7 @@ export function resetRound(m: Match) {
   m.bullets.length = 0;
   if (m.drones) m.drones.length = 0;
   if (m.auras) m.auras.length = 0; // 光圈为场上对象：回合重置时清空
+  if (m.nebulas) m.nebulas.length = 0; // 星云为场上对象：回合重置时清空
   m.phase = 'countdown';
   m.phaseTimer = 3.2;
   m.countdown = 3;
@@ -328,6 +330,7 @@ export function stepMatch(m: Match, inputs: InputState[]) {
       stepPlayer(m, p, inp);
     }
     stepSun(m);     // 阳光系统（究极太阳神）：自动获取 + 光圈推进与碰撞
+    stepNebulas(m); // 极寒星云（究极冰神西瓜Q）：移动 + 定期生成冰瓜弹
     stepBullets(m);
     stepDrones(m); // 僽机（魔法猫尾草）：跟随/降落/齐射
     checkRoundEnd(m);
@@ -546,6 +549,13 @@ function fireShot(m: Match, p: Player, w: WeaponDef, isFin: boolean, inp: InputS
     bullet.lob = true;                     // 投手弹：飞行中受重力，遇地面消失
     if (w.sun && w.sun.hitGain) bullet.sunGain = w.sun.hitGain; // 击中敌人获得阳光
   }
+  if (w.iceMelon) {
+    // 冰神西瓜弹：命中不造成伤害并消失（命中施加冻结值），消失时冰爆（范围伤害+冻结值+超时空）
+    bullet.iceMelon = true;
+    bullet.fzAdd = w.fzAdd || G.iceMelon.fzAdd;
+    bullet.blastR = w.blastR || G.iceMelon.blastR;
+    bullet.blastDmg = w.blastDmg || G.iceMelon.blastDmg;
+  }
   // 究极杉叶追踪子弹：接触不消失，接触时每0.1秒结算一次（伤害+冻结值+能量），75像素内索敌
   if (w.tick) {
     bullet.tick = w.tick;
@@ -639,6 +649,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
   }
 
   p.hurtTimer = Math.max(0, p.hurtTimer - DT);
+  p.stv = Math.max(0, (p.stv || 0) - G.spaceTime.decayPerSec * DT); // 【超时空值】每秒-1，最少0
   // 受伤减免计时（究极黑橄榄E期间 dmgRed=0.5）：到时恢复为1
   p.dmgRedT = Math.max(0, (p.dmgRedT || 0) - DT);
   if (p.dmgRedT <= 0) p.dmgRed = 1;
@@ -698,8 +709,11 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
     m.fx.push({ t: 'dash', x: p.x, y: p.y, dir });
   }
 
-  // 移动：冻结值>0移速75%；完全冰冻（fzT>0）移速为0（闪避不受影响）
-  const spd = frozen ? 0 : (p.fz > 0 ? MOVE_SPEED * 0.75 : MOVE_SPEED);
+  // 移动：冻结值>0移速75%；【超时空值】减速与冻结值减速乘算；完全冰冻（fzT>0）移速为0（闪避不受影响）
+  // 超时空：值<20 → (1-2.5%×值)；值≥20 → 0.966^(10+值/2)
+  const stv = p.stv || 0;
+  const stMul = stv < G.spaceTime.slowBelow ? 1 - G.spaceTime.slowMul * stv : Math.pow(G.spaceTime.expBase, 10 + stv / 2);
+  const spd = frozen ? 0 : MOVE_SPEED * (p.fz > 0 ? 0.75 : 1) * stMul;
   const dir = frozen ? 0 : (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
   if (dir !== 0) {
     p.vx += dir * ACCEL * DT;
@@ -921,6 +935,15 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         p.sweepBurst.left--;
         if (p.sweepBurst.left <= 0) p.sweepBurst = null;
       }
+    } else if (ab && ab.kind === 'melonspray') {
+      // E极寒弹幕（究极冰神西瓜）：冷却8秒，向鼠标±5°内均匀发射10发同普攻的投手弹（爆炸直接+3超时空值）
+      if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen) { // 完全冰冻中不能施放
+        p.abilityBuf = 0;
+        p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
+        p.abilityCd = ab.cooldown || CH.icegodmelon.ability.cooldown;
+        fireMelonSpray(m, p, w, inp, ab);
+        p.kick = 1;
+      }
     } else if (ab && ab.kind === 'sunmeteorE') {
       // E天降神光（究极太阳神）：无冷却，消耗200阳光，向鼠标位置砸下600px流星
       //（正上方900px处以200%弹速直坠，落地对200px内敌人1500伤害；与杨桃流星不同：无散射）
@@ -1100,6 +1123,19 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         }
         p.qStateT = ult.stateDur || CH.solarcabbage.ult.stateDur;
         p.auraT = 0; // 施放瞬间立即扩散第一圈
+        p.kick = 1;
+      }
+    } else if (ult && ult.kind === 'nebula') {
+      // Q极寒星云（究极冰神西瓜）：冷却18秒，自身上方300px召唤青蓝星云（横向长300px），
+      // 以75%玩家移速沿施放时鼠标方向移动，存在8秒；期间每0.1秒在横向±150px内生成1发50%~150%大小冰瓜弹（无初速度，重力下落）
+      if (p.qBuf > 0 && p.qCd <= 0 && !frozen) { // 完全冰冻中不能施放
+        p.qBuf = 0;
+        p.qCd = ult.cooldown || CH.icegodmelon.ult.cooldown;
+        const mx = Number.isFinite(inp.mx) ? inp.mx : p.x + p.facing * 600;
+        const my = Number.isFinite(inp.my) ? inp.my : p.y;
+        const dx = mx - p.x, dy = my - p.y, len = Math.hypot(dx, dy) || 1;
+        const sp = MOVE_SPEED * (ult.speedMul || CH.icegodmelon.ult.speedMul);
+        m.nebulas.push({ x: p.x, y: p.y - (ult.spawnUp || 300), vx: (dx / len) * sp, vy: (dy / len) * sp, life: ult.dur || 8, t: 0, ow: p.i });
         p.kick = 1;
       }
     } else if (p.qBuf > 0 && ult && p.qCharges >= ult.minCharges && p.qLockT <= 0 && p.qLockAnim <= 0 && !frozen) { // 完全冰冻中不能攻击
@@ -1334,6 +1370,34 @@ function cattailHit(m: Match, owner: any, src?: any) {
   }
 }
 
+/** 极寒星云推进（究极冰神西瓜Q）：按初速移动、寿命8秒；每0.1秒在横向±150px内生成1发50%~150%大小冰瓜弹（无初速度，重力下落） */
+function stepNebulas(m: Match) {
+  for (let i = m.nebulas.length - 1; i >= 0; i--) {
+    const n = m.nebulas[i];
+    const ow = m.players[n.ow];
+    if (ow && ow.dead) { m.nebulas.splice(i, 1); continue; } // 主人死亡：星云立即消散
+    n.x += n.vx * DT;
+    n.y += n.vy * DT;
+    n.life -= DT;
+    n.t += DT;
+    if (n.life <= 0) { m.nebulas.splice(i, 1); continue; }
+    if (n.t >= CH.icegodmelon.ult.spawnEvery) {
+      n.t = 0;
+      const U = CH.icegodmelon.ult;
+      const bx = clamp(n.x + (m.rnd() * 2 - 1) * U.spawnHalf, 20, ARENA.w - 20);
+      const sz = U.sizeMin + m.rnd() * (U.sizeMax - U.sizeMin); // 50%~150%大小
+      m.bullets.push({
+        x: bx, y: n.y,
+        vx: 0, vy: 0, // 无初速度：仅受重力下落
+        owner: n.ow, dmg: 0, bt: BULLET_TYPES.indexOf('icegodmelon'), r: 0,
+        life: 1.5, lob: true, sz,
+        iceMelon: true, fzAdd: G.iceMelon.fzAdd,
+        blastR: G.iceMelon.blastR, blastDmg: G.iceMelon.blastDmg,
+      });
+    }
+  }
+}
+
 function stepBullets(m: Match) {
   for (let i = m.bullets.length - 1; i >= 0; i--) {
     const b = m.bullets[i];
@@ -1454,6 +1518,13 @@ function stepBullets(m: Match) {
           if (m.br != null && b.owner !== m.br.prey && p.i !== m.br.prey) continue; // 大逃杀：追捕者的子弹不阻挡/不伤其他追捕者
           if ((b.hitT || 0) > 0) break; // 命中冷却中：跳过全部敌人判定
           if (b.x + br > p.x - PW && b.x - br < p.x + PW && b.y + br > p.y - PH && b.y - br < p.y) {
+            if (b.iceMelon) {
+              // 冰神西瓜弹：命中不造成伤害并消失——命中施加冻结值，然后消失冰爆
+              addFzVal(m, p, b.fzAdd);
+              iceMelonBlast(m, b);
+              dead = true;
+              break;
+            }
             if (b.shell) {
               // 毁灭菇弹：命中造成1800伤害（同普通命中：击退+受击闪白），并触发[毁灭菇爆炸]
               dealDamage(m, p, b.dmg, b.owner); // 应用受伤减免并记录木桩统计
@@ -1503,10 +1574,75 @@ function stepBullets(m: Match) {
       }
     }
     if (dead) {
+      if (b.iceMelon && !b.iceBlasted) iceMelonBlast(m, b); // 冰瓜弹消失（落地/寿命/出界）触发冰爆（命中时已爆过则跳过）
       if (b.shell) doomBlast(m, Math.max(0, Math.min(ARENA.w, b.x)), Math.max(0, Math.min(ARENA.h, b.y)), b.owner); // 弹道消失（寿命/出界）也触发
       if (b.scBt) scatterOnDeath(m, b); // 消失散射（究极黑橄榄Q大子弹：寿命到期/出界/命中5次耗尽）
       m.bullets.splice(i, 1);
     }
+  }
+}
+
+/** 【冻结值】施加（公用）：累积，超过冻结临界且未冻结时进入冻结（临界+100） */
+function addFzVal(m: Match, p: Player, n: number) {
+  p.fz = (p.fz || 0) + n;
+  if (p.fz > (p.fzCrit || G.freeze.critBase) && p.fzT <= 0) {
+    p.fzT = FREEZE_DUR;
+    p.fzCrit = (p.fzCrit || G.freeze.critBase) + G.freeze.critStep;
+  }
+}
+
+/** E极寒弹幕（究极冰神西瓜）：向鼠标±5°内均匀发射10发投手弹（同普攻，stAdd=3） */
+function fireMelonSpray(m: Match, p: Player, w: any, inp: InputState, ab: any) {
+  const U = CH.icegodmelon.ability;
+  const sx = p.x, sy = p.y - RING_R;
+  const v = (w.speed || BULLET_SPEED) * (w.speedMul || 1);
+  const g = G.gravity;
+  const mx = Number.isFinite(inp.mx) ? inp.mx : p.x + p.facing * 600;
+  const my = Number.isFinite(inp.my) ? inp.my : sy;
+  const dx = mx - sx, d = Math.abs(dx), yUp = sy - my;
+  const disc = v * v * v * v - g * (g * d * d + 2 * yUp * v * v);
+  const th = d < 1 ? Math.PI / 2 : (disc < 0 ? Math.PI / 4 : Math.atan((v * v - Math.sqrt(disc)) / (g * d)));
+  const dir = dx >= 0 ? 1 : -1;
+  const spread = (U.spreadDeg || 5) * Math.PI / 180;
+  const shots = U.shots || 10;
+  for (let k = 0; k < shots; k++) {
+    const off = shots > 1 ? -spread + (2 * spread) * k / (shots - 1) : 0; // ±5°均匀分布
+    const a = th + off;
+    m.bullets.push({
+      x: sx, y: sy,
+      vx: Math.cos(a) * v * dir, vy: -Math.sin(a) * v,
+      owner: p.i, dmg: 0, bt: BULLET_TYPES.indexOf('icegodmelon'), r: 0,
+      life: w.life || G.iceMelon.blastR, lob: true,
+      iceMelon: true, fzAdd: w.fzAdd || G.iceMelon.fzAdd,
+      blastR: w.blastR || G.iceMelon.blastR, blastDmg: w.blastDmg || G.iceMelon.blastDmg,
+      stAdd: ab.stAdd || G.spaceTime.burstAdd, // E弹：爆炸直接+3超时空值
+    });
+  }
+}
+
+/** [冰爆]（究极冰神西瓜弹消失）：半径75内敌人300伤害+20冻结值；
+ *  E弹（stAdd>0）直接为范围内敌人+3【超时空值】；普攻/Q弹【扩散超时空值】：
+ *  范围内存在超时空值>0的敌人时，范围内所有敌人+1.5。视觉由 fx 'iceblast' 渲染（淡青色爆圈） */
+function iceMelonBlast(m: Match, b: Bullet) {
+  b.iceBlasted = true;
+  m.fx.push({ t: 'iceblast', x: b.x, y: b.y, dir: 0 });
+  const foes: Player[] = [];
+  for (const p of m.players) {
+    if (p.i === b.owner || p.dead) continue;
+    if (m.br != null && b.owner !== m.br.prey && p.i !== m.br.prey) continue; // 大逃杀：追捕者间不触发
+    const cx = Math.max(p.x - PW, Math.min(b.x, p.x + PW));
+    const cy = Math.max(p.y - PH, Math.min(b.y, p.y));
+    const dx = b.x - cx, dy = b.y - cy;
+    if (dx * dx + dy * dy <= b.blastR * b.blastR) foes.push(p);
+  }
+  const anySt = foes.some((p) => (p.stv || 0) > 0);
+  for (const p of foes) {
+    dealDamage(m, p, b.blastDmg, b.owner); // 应用受伤减免
+    addFzVal(m, p, b.fzAdd || G.iceMelon.fzAdd);
+    if (b.stAdd) p.stv = (p.stv || 0) + b.stAdd; // E弹：直接施加3【超时空值】
+    else if (anySt) p.stv = (p.stv || 0) + G.iceMelon.spreadAdd; // 【扩散超时空值】
+    p.hurtTimer = G.hurt.hit;
+    pushHitFx(m, p, p.x, p.y - 34.75, Math.sign(p.x - b.x) || 0);
   }
 }
 
@@ -1657,6 +1793,7 @@ export function snapshot(m: Match) {
     b: m.bullets.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.vx), Math.round(b.vy), b.owner, b.bt, Math.round(b.sz || 0)]),
     dr: (m.drones || []).map((d) => [Math.round(d.x), Math.round(d.y), d.ow, d.dir || (m.players[d.ow] ? m.players[d.ow].facing : 1)]), // 僚机 [x, y, 主人索引, 攻击方向（随移动趋势）]
     aur: (m.auras || []).map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.r), a.ow]), // 圣光降临光圈 [x, y, r, 施放者]
+    neb: (m.nebulas || []).map((n) => ({ x: Math.round(n.x), y: Math.round(n.y), vx: Math.round(n.vx), vy: Math.round(n.vy), life: Math.round(n.life * 10) / 10, ow: n.ow })), // 极寒星云
     fx: m.fx.map((f) => [f.t, Math.round(f.x), Math.round(f.y), f.dir || 0]),
   };
 }
@@ -1807,7 +1944,7 @@ export function aiInput(m, me) {
   // Q备射条件：新星/永冻霜叶/杨桃流星/重型橄榄弹/圣光降临冷却好即备射；
   // 自爆型（毁灭菇机枪射手）Q冷却好也直接备射（无需接近敌人——释放位置在自身处）；充能型充能足够
   // 冻结期间不备射（同上，避免解冻后Q永远施放不出）
-  const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' || ab.ult.kind === 'dronstate' || ab.ult.kind === 'sweepq' || ab.ult.kind === 'bigshot' || ab.ult.kind === 'sunstate' || ab.ult.kind === 'selfblast' ? (me.qCd || 0) <= 0
+  const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' || ab.ult.kind === 'dronstate' || ab.ult.kind === 'sweepq' || ab.ult.kind === 'bigshot' || ab.ult.kind === 'sunstate' || ab.ult.kind === 'selfblast' || ab.ult.kind === 'nebula' ? (me.qCd || 0) <= 0
     : me.qCharges >= ab.ult.minCharges) && (ab.ult.kind !== 'starmeteor' || canSee); // 究极杨桃Q：看到敌人才释放
   if (!qReady) {
     me.qPend = false;

@@ -25,7 +25,18 @@ export const constants = {
     ringRadius: 34.75,          // 植物光环半径（与 sprite TARGET_MAX/2 + RING_PAD 一致）
     bulletSpeed: 980,           // 标准弹速
     bulletLife: 1.25,           // 标准弹道寿命（秒）
-    bulletTypes: ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor', 'cattail', 'cactus', 'olive', 'oliveBig', 'cabbage', 'sunmeteor'],
+    bulletTypes: ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor', 'cattail', 'cactus', 'olive', 'oliveBig', 'cabbage', 'sunmeteor', 'icegodmelon'],
+    iceMelon: {
+      blastR: 75, blastDmg: 300, fzAdd: 20, // 冰瓜弹消失爆炸：75px内300伤害+20冻结值
+      spreadAdd: 1.5,                       // 【扩散超时空值】：范围内有超时空值>0的敌人→范围内所有敌人+1.5
+    },
+    spaceTime: {
+      decayPerSec: 1,   // 【超时空值】每秒-1，最少0
+      slowBelow: 20,    // <20：移速=正常×(1-2.5%×值)
+      slowMul: 0.025,
+      expBase: 0.966,   // >=20：移速=正常×0.966^(10+值/2)
+      burstAdd: 3,      // E弹爆炸直接+3
+    },
     defaultWeapon: { dmg: 8, cooldown: 0.16 }, // 无武器/占位（orb 弹）
     spawn: { x: 250 },          // 出生点距左右边界
     knockback: { impulse: 60, lift: -140 }, // 受击冲量（水平/上抬）——非【击退子弹】的通用反馈
@@ -176,6 +187,19 @@ export const constants = {
       // 敌人碰到光圈每帧受50伤害、自己获得5阳光（特殊状态翻倍为10）；光圈碰到敌人不消失，扩至最大后消散
       ult: { kind: 'sunstate', cooldown: 20, startCd: 20, meteors: 5, meteorSpread: 300, stateDur: 8, auraEvery: 0.75, auraSpeedMul: 0.5, auraMax: 1000, auraDmg: 20, auraSunGain: 5, auraWidth: 12, bullet: 'sunmeteor' },
     },
+    icegodmelon: {
+      // 【投手子弹】：受重力，出膛时解算击中鼠标位置的抛物线（低弹道），速度为正常子弹的150%
+      // 命中不造成伤害并消失（弹伤0），命中为敌人施加20【冻结值】；
+      // 消失时（命中/落地/寿命到期）冰爆：半径75内敌人300伤害+20冻结值+【扩散超时空值】
+      type: 'lob', count: 1, dmg: 0, cooldown: 0.35, bullet: 'icegodmelon', speedMul: 1.5, life: 1.5, lob: true,
+      iceMelon: true, fzAdd: 20, blastR: 75, blastDmg: 300,
+      ai: { prefDist: 400, prefRange: 150 },
+      // E极寒弹幕：冷却8秒，向鼠标±5°内均匀发射10发同普攻的投手弹；爆炸时改为直接+3【超时空值】
+      ability: { kind: 'melonspray', cooldown: 8, startCd: 8, shots: 10, spreadDeg: 5, stAdd: 3 },
+      // Q极寒星云：冷却18秒，自身上方300px召唤青蓝星云（横向长300px），以75%玩家移速沿施放时鼠标方向移动，存在8秒；
+      // 期间每0.1秒在星云横向±150px内生成1发50%~150%大小的投手弹（无初速度，重力下落），爆炸同普攻（扩散超时空）
+      ult: { kind: 'nebula', cooldown: 18, startCd: 18, dur: 8, spawnUp: 300, width: 300, speedMul: 0.75, spawnEvery: 0.1, spawnHalf: 150, sizeMin: 0.5, sizeMax: 1.5 },
+    },
   },
 
   /* ---------------- 联机 ---------------- */
@@ -225,7 +249,7 @@ export const constants = {
     enemyIndicator: { margin: 50, edge: 46 }, // 屏幕外敌人指示箭头
     bulletDraw: {  // 子弹默认绘制尺寸（世界单位；普通弹24.5 的百分比见各角色注释）
       small: 24.5, doomBig: 49, cherry: 36.75, cherryBig: 49, spruce: 36.75, star: 36.75,
-      cattail: 34, olive: 36.75, oliveBig: 122.5, cabbage: 36.75,
+      cattail: 34, olive: 36.75, oliveBig: 122.5, cabbage: 36.75, icegodmelon: 36.75,
     },
     drone: { hoverOffset: 52, landSpeed: 360, followLerp: 8, fallLerp: 6, spawnOffsetY: 200, summonFxY: 160, lifetime: 5, fireInterval: 0.15, speedMul: 1.5, columnGap: 26, bulletDmg: 160, bulletRadius: 12 },
     playerHudRing: 34.75, // HUD/特效常用锚点（角色中心距脚底）

@@ -28,6 +28,7 @@ export interface View {
   bullets: Array<[number, number, number, number, number, number, number?]>;
   drones: Array<{ x: number; y: number; ow: number; f: number }>;
   auras?: Array<{ x: number; y: number; r: number; ow: number }>; // 圣光降临光圈
+  neb?: Array<{ x: number; y: number; vx: number; vy: number; life: number; ow: number }>; // 极寒星云
 }
 
 export class Renderer {
@@ -43,6 +44,7 @@ export class Renderer {
   dummyImg: HTMLImageElement | null = null;
   droneImg: HTMLImageElement | null = null;
   doomBlastImg: HTMLImageElement | null = null;
+  nebulaImg: HTMLImageElement | null = null;
   cricket = false;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -56,6 +58,7 @@ export class Renderer {
     this.lockImg = null;   // 狙击锁定准心贴图
     this.heartImg = null;  // Q大招准心贴图（accurate_heart）
     this.doomBlastImg = null; // [毁灭菇爆炸]特效图（紫云高350px）
+    this.nebulaImg = null;    // 极寒星云贴图（究极冰神西瓜Q，青蓝云）
     this.bigFx = [];       // 大型持续特效（毁灭菇爆炸：爆炸云+淡紫覆盖圈）
     this.lockSpin = 0;     // 准心持续旋转角
     this.spruceSpin = 0;   // 杉叶子弹自转角（转速为狙击准心的5倍：13 rad/s）
@@ -113,6 +116,10 @@ export class Renderer {
     this.bulletImages[bt] = img;
   }
 
+  setNebulaImage(img: HTMLImageElement) {
+    this.nebulaImg = img;
+  }
+
   setDoomBlastImage(img: HTMLImageElement) {
     this.doomBlastImg = img;
   }
@@ -138,6 +145,10 @@ export class Renderer {
         this.bigFx.push({ x, y, life: 0.8, max: 0.8, ring: true, r: 200, color: '255,213,120' });
         this.burst(x, y - 100, 0, 30, ['#ffd76a', '#ffffff', '#ffb14a', '#fff2c8'], 520, 0.7);
         this.shake = Math.max(this.shake, 14);
+      }
+      else if (type === 'iceblast') { // [冰爆]：淡青色冲击环+冰晶星屑（究极冰神西瓜弹消失）
+        this.bigFx.push({ x, y, life: 0.55, max: 0.55, ring: true, r: 75, color: '143,232,255' });
+        this.burst(x, y, 0, 14, ['#8fe8ff', '#c9f2ff', '#ffffff'], 180, 0.5);
       }
       else if (type === 'doomblast') { // [毁灭菇爆炸]：爆炸云图（紫云高350px）+ 半透明淡紫覆盖圈（半径400）
         this.bigFx.push({ x, y, life: 0.95, max: 0.95 });
@@ -224,6 +235,26 @@ export class Renderer {
     this.drawPlatforms(ctx);
 
     // 圣光降临光圈（究极太阳神Q）：半透明淡金色扩散环，碰敌人不消失，扩至最大半径后消散
+    for (const n of state.neb || []) {
+      // 极寒星云（究极冰神西瓜Q）：青蓝云贴图，横向长300px，边缘呼吸脉动
+      const nx = n.x, ny = n.y, life = n.life;
+      if (this.nebulaImg) {
+        const w2 = 300;
+        const h2 = w2 * (this.nebulaImg.height / this.nebulaImg.width);
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, 0.92 * Math.min(1, life / 0.5)) * (0.94 + Math.sin(this.lockSpin * 2) * 0.06);
+        ctx.drawImage(this.nebulaImg, nx - w2 / 2, ny - h2 / 2, w2, h2);
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = '#4dd8e8';
+        ctx.beginPath();
+        ctx.ellipse(nx, ny, 150, 38, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
     for (const a of state.auras || []) {
       if (a.r <= 2) continue;
       const pulse = 0.42 + 0.12 * Math.sin(performance.now() / 110 + a.x);
@@ -647,7 +678,7 @@ export class Renderer {
       const size = sz && sz > 0 ? sz
         : bt === 2 ? BD.doomBig : bt === 3 ? BD.cherry : bt === 5 ? BD.cherryBig
         : bt === 6 ? BD.spruce : bt === 7 ? BD.star : bt === 9 ? BD.cattail
-        : bt === 11 ? BD.olive : bt === 12 ? BD.oliveBig : bt === 13 ? BD.cabbage : BD.small;
+        : bt === 11 ? BD.olive : bt === 12 ? BD.oliveBig : bt === 13 ? BD.cabbage : bt === 15 ? BD.icegodmelon : BD.small;
       ctx.save();
       ctx.translate(x, y);
       if (bt === 6) {

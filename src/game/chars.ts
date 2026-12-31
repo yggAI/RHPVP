@@ -143,6 +143,20 @@ export const CHARACTERS: Character[] = [
       { id: 'classic', name: '经典', file: '/assets/ref/solarcabbage.png' },
     ],
   },
+  {
+    id: 'icegodmelon',
+    name: '究极冰神西瓜',
+    subtitle: 'ULTIMATE WINTER MELON',
+    weapon: constants.characters.icegodmelon as WeaponDef,
+    codex: {
+      attack: '冰瓜投掷：每 0.35 秒向鼠标位置投出一发冰神西瓜子弹（【投手子弹】：受重力，解算抛物线弹道，速度为普通子弹的 150%，存在 1.5 秒）。命中不造成伤害并消失，命中时为敌人施加 20 点【冻结值】。消失时（命中/落地/寿命到期）冰爆：对半径 75 像素内的敌人造成 300 伤害、施加 20 点【冻结值】并【扩散超时空值】。',
+      ability: '极寒弹幕（E）：冷却 8 秒（开局即进入 8 秒冷却），向鼠标方向的 ±5° 内均匀发射 10 发同普攻的冰神西瓜子弹。命中不造成伤害并消失；消失时冰爆：对半径 75 像素内的敌人造成 300 伤害、施加 20 点【冻结值】，并直接为其中的敌人施加 3 点【超时空值】。',
+      ult: '极寒星云（Q）：冷却 18 秒（开局即进入 18 秒冷却），从自身上方 300 像素处召唤一片青蓝色星云（横向长 300 像素），以 75% 玩家移速沿施放时鼠标方向持续移动，存在 8 秒。期间每 0.1 秒在星云横向 ±150 像素内生成 1 发大小为 50%~150% 的冰神西瓜子弹（无初速度，重力下落，存在 1.5 秒）：命中不造成伤害并消失，消失时冰爆：对半径 75 像素内的敌人造成 300 伤害、施加 20 点【冻结值】并【扩散超时空值】。',
+    },
+    skins: [
+      { id: 'classic', name: '经典', file: '/assets/ref/icegodmelon.png' },
+    ],
+  },
 ];
 
 export function loadImage(src: string): Promise<HTMLImageElement> {

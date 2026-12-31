@@ -285,6 +285,7 @@ function viewFromMatch(m: Match) {
     })),
     bullets: m.bullets.map((b: any) => [b.x, b.y, b.vx, b.vy, b.owner, b.bt, Math.round(b.sz || 0)]),
     drones: (m.drones || []).map((d: any) => ({ x: d.x, y: d.y, ow: d.ow, f: d.dir || (m.players[d.ow] ? m.players[d.ow].facing : 1) })),
+    neb: (m.nebulas || []).map((n: any) => ({ x: n.x, y: n.y, vx: n.vx, vy: n.vy, life: n.life, ow: n.ow })), // 极寒星云
     auras: (m.auras || []).map((a: any) => ({ x: a.x, y: a.y, r: a.r, ow: a.ow })), // 圣光降临光圈（淡金色扩散环）
   };
 }
@@ -309,6 +310,7 @@ function viewFromSnap(s: any) {
     })),
     bullets: s.b || [],
     drones: (s.dr || []).map((d: any) => ({ x: d[0], y: d[1], ow: d[2], f: d[3] })),
+    neb: (s.neb || []).map((n: any) => ({ x: n.x, y: n.y, vx: n.vx, vy: n.vy, life: n.life, ow: n.ow })),
     auras: (s.aur || []).map((a: any) => ({ x: a[0], y: a[1], r: a[2], ow: a[3] })),
   };
 }
