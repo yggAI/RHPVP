@@ -1253,9 +1253,10 @@ function bootOnce() {
       loadImage('/assets/ref/cherrybullet.png'), loadImage('/assets/ref/peabullet.png'),
       loadImage('/assets/ref/sprucebullet.png'), loadImage('/assets/ref/starbullet.png'),
       loadImage('/assets/ref/starmeteor.png'), loadImage('/assets/ref/dummy.png'),
+      loadImage('/assets/ref/icegodmelon-bullet.png'), loadImage('/assets/ref/nebula.png'),
       loadImage('/assets/ref/cattail-bullet.png'), loadImage('/assets/ref/cactusb.png'),
       loadImage('/assets/ref/olive-bullet.png'), loadImage('/assets/ref/olive-big.png'),
-      loadImage('/assets/ref/icegodmelon-bullet.png'), loadImage('/assets/ref/nebula.png'), loadImage('/assets/ref/cattail-fly.png'), loadImage('/assets/fx/doom_blast.png'),
+      loadImage('/assets/ref/cattail-fly.png'), loadImage('/assets/fx/doom_blast.png'),
       loadImage('/assets/ref/crosshair.png'), loadImage('/assets/ref/accurate_heart.png'),
       loadImage('/assets/ref/sunbullet.png'), loadImage('/assets/ref/sunmeteor.png'),
     ]).then(([doom, doomBig, cherry, pea, spruce, star, meteor, dummy, iceBullet, nebula, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor]) => {

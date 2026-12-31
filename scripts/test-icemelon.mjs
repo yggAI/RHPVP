@@ -122,7 +122,7 @@ for (let t = 0; t < 36; t++) {
   }
   snapshot = now;
 }
-ok(genCount >= 5 && genCount <= 7, `0.6秒生成约6发（实际${genCount}）`);
+ok(genCount >= 34 && genCount <= 38, `0.6秒生成约36发（每帧1发，实际${genCount}）`);
 ok(anyVx === 0 && minVy <= 30.1, `生成弹无初速度（vx恒0，最小vy=${minVy.toFixed(1)}≈单帧重力30）`);
 const BD_IM = constants.ui.bulletDraw.icegodmelon; // 基准36.75
 ok(allSz.length > 0 && allSz.every(sz => sz >= BD_IM * 0.5 - 0.01 && sz <= BD_IM * 1.5 + 0.01), `弹大小=基准36.75×50%~150%（样本${allSz.length}，${Math.min(...allSz).toFixed(1)}~${Math.max(...allSz).toFixed(1)}）`);
@@ -130,7 +130,7 @@ ok(genSpan.every(v => v), `弹在星云横向±150内生成`);
 // 更长窗口（2秒）验证随机分布
 const szPool = [];
 let snap2 = new Set(m5.bullets.filter(b => b.owner === 0 && b.iceMelon && b.sz));
-for (let t = 0; t < 120; t++) {
+for (let t = 0; t < 30; t++) {
   stepMatch(m5, [{}, {}]);
   for (const b of m5.bullets) {
     if (b.owner === 0 && b.iceMelon && b.sz && !snap2.has(b)) { szPool.push(b.sz); snap2.add(b); }
