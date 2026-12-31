@@ -64,6 +64,7 @@ stepMatch(m4, [{ ability: true, mx: 1200, my: GROUND - 34.75 }, {}]);
 const eShots = m4.bullets.filter(b => b.owner === 0 && b.iceMelon);
 ok(eShots.length === 10, `E发射10发（实际${eShots.length}）`);
 ok(eShots.every(b => b.stAdd === 3), `E弹爆炸直接+3超时空值`);
+ok(eShots.every(b => Math.abs(b.sz - constants.ui.bulletDraw.icegodmelon * 2) < 0.6, ), `E弹大小200%（${eShots[0]?.sz?.toFixed(1)} ≈ 73.5）`);
 const angs = eShots.map(b => Math.atan2(b.vy, b.vx));
 const base = Math.atan2(0, 800); // 同高水平方向（射程内走低弹道解，均匀±5°扰动）
 const devs = angs.map(a => { let d = a - base; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d * 180 / Math.PI; });
@@ -90,17 +91,21 @@ const sp = Math.hypot(neb.vx, neb.vy);
 ok(Math.abs(sp - constants.game.moveSpeed * 0.75) < 1, `星云速度75%玩家移速（${sp.toFixed(0)} vs ${constants.game.moveSpeed * 0.75}）`);
 ok(Math.abs(neb.life - 8) < 0.05, `星云存在8秒`);
 // 移动方向朝鼠标（向右）
-// 持续朝当前鼠标方向：方向角与(鼠标-星云)方向一致
-const aim = Math.atan2((GROUND - 34.75) - neb.y, 2000 - neb.x);
+// 持续追踪鼠标上方200px目标点：速度方向指向 (mx, my-200)
+const aim = Math.atan2((GROUND - 34.75 - 200) - neb.y, 2000 - neb.x);
 const vel = Math.atan2(neb.vy, neb.vx);
-ok(Math.abs(vel - aim) < 0.15 && Math.abs(Math.hypot(neb.vx, neb.vy) - constants.game.moveSpeed * 0.75) < 2, `持续朝当前鼠标方向移动（速度75%移速，方向偏差${(Math.abs(vel - aim) * 180 / Math.PI).toFixed(1)}°）`);
-const nebX0 = neb.x, nebY0 = neb.y;
+ok(Math.abs(vel - aim) < 0.15 && Math.abs(Math.hypot(neb.vx, neb.vy) - constants.game.moveSpeed * 0.75) < 2, `追踪鼠标上方200px（速度75%移速，方向偏差${(Math.abs(vel - aim) * 180 / Math.PI).toFixed(1)}°）`);
+const nebX0 = neb.x;
 // 让星云飞0.6秒（36帧）验证位移
 for (let t = 0; t < 36; t++) stepMatch(m5, [{ mx: 2000, my: GROUND - 34.75 }, {}]);
 ok(Math.abs(neb.x - nebX0 - constants.game.moveSpeed * 0.75 * 0.6) < 8, `星云0.6秒位移正确（${(neb.x - nebX0).toFixed(0)}px ≈ ${Math.round(constants.game.moveSpeed * 0.75 * 0.6)}）`);
+// 悬停：鼠标放星云附近（水平差50px），1.2秒内应到达目标点（鼠标上方200px=星云当前高度）并悬停
+const hx = neb.x + 50, hy = neb.y + 200;
+const hoverY0 = neb.y;
+for (let t = 0; t < 75; t++) stepMatch(m5, [{ mx: hx, my: hy }, {}]);
+ok(Math.abs(neb.y - hoverY0) < 8 && Math.abs(neb.x - hx) < 6, `追踪鼠标上方200px并悬停（偏移${Math.hypot(neb.x - hx, neb.y - hoverY0).toFixed(1)}px）`);
 // 改变鼠标方向后星云跟随转向
-stepMatch(m5, [{}, { mx: 400, my: GROUND - 34.75 }]); // 仅R侧输入不影响
-stepMatch(m5, [{ mx: 400, my: neb.y }, {}]); // L侧鼠标改到星云正左方
+stepMatch(m5, [{ mx: hx - 400, my: hy }, {}]); // L侧鼠标改到星云正左方
 const vx2 = m5.nebulas[0].vx;
 ok(vx2 < -100, `星云跟随鼠标转向（新vx=${vx2.toFixed(0)}）`);
 // 每0.1秒生成1发：逐帧统计新生成弹（落地即消失，统计生成而非存活）

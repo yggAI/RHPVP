@@ -1377,15 +1377,19 @@ function stepNebulas(m: Match) {
     const n = m.nebulas[i];
     const ow = m.players[n.ow];
     if (ow && ow.dead) { m.nebulas.splice(i, 1); continue; } // 主人死亡：星云立即消散
-    // 持续朝施放者当前鼠标方向移动（速度恒定75%玩家移速）
+    // 持续追踪施放者当前鼠标上方200像素的目标点（速度75%玩家移速，接近时减速悬停）
     const cin = (m as any).curInputs && (m as any).curInputs[n.ow];
     if (cin && cin.mx != null && cin.my != null) {
-      const sp = constants.game.moveSpeed * (CH.icegodmelon.ult.speedMul || 0.75);
-      const dx = cin.mx - n.x, dy = cin.my - n.y, L = Math.hypot(dx, dy);
-      if (L > 1) { n.vx = dx / L * sp; n.vy = dy / L * sp; }
+      const U = CH.icegodmelon.ult;
+      const tx = cin.mx, ty = cin.my - (U.hoverUp || 200);
+      const sp = constants.game.moveSpeed * (U.speedMul || 0.75);
+      const dx = tx - n.x, dy = ty - n.y, L = Math.hypot(dx, dy);
+      if (L > 1) {
+        const step = Math.min(L, sp * DT); // 单帧位移上限：接近目标点时减速悬停，避免过冲振荡
+        n.vx = dx / L * sp; n.vy = dy / L * sp;
+        n.x += dx / L * step; n.y += dy / L * step;
+      } else { n.vx = 0; n.vy = 0; }
     }
-    n.x += n.vx * DT;
-    n.y += n.vy * DT;
     n.life -= DT;
     n.t += DT;
     if (n.life <= 0) { m.nebulas.splice(i, 1); continue; }
@@ -1621,6 +1625,7 @@ function fireMelonSpray(m: Match, p: Player, w: any, inp: InputState, ab: any) {
       vx: Math.cos(a) * v * dir, vy: -Math.sin(a) * v,
       owner: p.i, dmg: 0, bt: BULLET_TYPES.indexOf('icegodmelon'), r: 0,
       life: w.life || G.iceMelon.blastR, lob: true,
+      sz: constants.ui.bulletDraw.icegodmelon * (U.szMul || 1), // E弹大小200%（基准36.75×2=73.5）
       iceMelon: true, fzAdd: w.fzAdd || G.iceMelon.fzAdd,
       blastR: w.blastR || G.iceMelon.blastR, blastDmg: w.blastDmg || G.iceMelon.blastDmg,
       stAdd: ab.stAdd || G.spaceTime.burstAdd, // E弹：爆炸直接+3超时空值

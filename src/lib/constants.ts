@@ -194,11 +194,11 @@ export const constants = {
       type: 'lob', count: 1, dmg: 0, cooldown: 0.35, bullet: 'icegodmelon', speedMul: 1.5, life: 1.5, lob: true,
       iceMelon: true, fzAdd: 20, blastR: 75, blastDmg: 300,
       ai: { prefDist: 400, prefRange: 150 },
-      // E极寒弹幕：冷却8秒，向鼠标±5°内均匀发射10发同普攻的投手弹；爆炸时改为直接+3【超时空值】
-      ability: { kind: 'melonspray', cooldown: 8, startCd: 8, shots: 10, spreadDeg: 5, stAdd: 3 },
-      // Q极寒星云：冷却18秒，自身上方300px召唤青蓝星云（横向长300px），以75%玩家移速持续朝当前鼠标方向移动，存在8秒；
+      // E极寒弹幕：冷却8秒，向鼠标±5°内均匀发射10发同普攻的投手弹（大小200%基准=73.5）；爆炸时改为直接+3【超时空值】
+      ability: { kind: 'melonspray', cooldown: 8, startCd: 8, shots: 10, spreadDeg: 5, stAdd: 3, szMul: 2 },
+      // Q极寒星云：冷却18秒，自身上方300px召唤青蓝星云（横向长300px），持续追踪当前鼠标上方200px处（75%玩家移速，接近时悬停），存在8秒；
       // 期间持续在星云横向±150px处每帧生成1发50%~150%大小的投手弹（无初速度，重力下落），爆炸同普攻（扩散超时空）
-      ult: { kind: 'nebula', cooldown: 18, startCd: 18, dur: 8, spawnUp: 300, width: 300, speedMul: 0.75, spawnEvery: 1 / 60, /* 每帧生成1发 */ spawnHalf: 150, sizeMin: 0.5, sizeMax: 1.5 },
+      ult: { kind: 'nebula', cooldown: 18, startCd: 18, dur: 8, spawnUp: 300, width: 300, speedMul: 0.75, hoverUp: 200, spawnEvery: 1 / 60, /* 每帧生成1发 */ spawnHalf: 150, sizeMin: 0.5, sizeMax: 1.5 },
     },
   },
 
