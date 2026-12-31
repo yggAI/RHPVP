@@ -68,7 +68,7 @@ ok(eShots.every(b => Math.abs(b.sz - constants.ui.bulletDraw.icegodmelon * 2) < 
 const angs = eShots.map(b => Math.atan2(b.vy, b.vx));
 const base = Math.atan2(0, 800); // 同高水平方向（射程内走低弹道解，均匀±5°扰动）
 const devs = angs.map(a => { let d = a - base; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d * 180 / Math.PI; });
-ok(Math.max(...devs) - Math.min(...devs) <= 10.2, `E弹±5°均匀扇形（极差${(Math.max(...devs) - Math.min(...devs)).toFixed(1)}°，范围${Math.min(...devs).toFixed(1)}~${Math.max(...devs).toFixed(1)}）`);
+ok(Math.max(...devs) - Math.min(...devs) <= 20.4, `E弹±10°均匀扇形（极差${(Math.max(...devs) - Math.min(...devs)).toFixed(1)}°）`);
 // E弹消失爆炸+3
 m4.bullets = m4.bullets.filter(b => b.owner === 0);
 m4.bullets.push({ x: 2400, y: GROUND - 40, vx: 0, vy: 0, owner: 0, dmg: 0, bt: 15, r: 0, life: 0.01, lob: true, iceMelon: true, fzAdd: 20, blastR: 75, blastDmg: 300, stAdd: 3 });
@@ -92,7 +92,7 @@ ok(Math.abs(sp - constants.game.moveSpeed * 0.75) < 1, `星云速度75%玩家移
 ok(Math.abs(neb.life - 8) < 0.05, `星云存在8秒`);
 // 移动方向朝鼠标（向右）
 // 持续追踪鼠标上方200px目标点：速度方向指向 (mx, my-200)
-const aim = Math.atan2((GROUND - 34.75 - 200) - neb.y, 2000 - neb.x);
+const aim = Math.atan2((GROUND - 34.75 - 300) - neb.y, 2000 - neb.x);
 const vel = Math.atan2(neb.vy, neb.vx);
 ok(Math.abs(vel - aim) < 0.15 && Math.abs(Math.hypot(neb.vx, neb.vy) - constants.game.moveSpeed * 0.75) < 2, `追踪鼠标上方200px（速度75%移速，方向偏差${(Math.abs(vel - aim) * 180 / Math.PI).toFixed(1)}°）`);
 const nebX0 = neb.x;
@@ -100,10 +100,10 @@ const nebX0 = neb.x;
 for (let t = 0; t < 36; t++) stepMatch(m5, [{ mx: 2000, my: GROUND - 34.75 }, {}]);
 ok(Math.abs(neb.x - nebX0 - constants.game.moveSpeed * 0.75 * 0.6) < 8, `星云0.6秒位移正确（${(neb.x - nebX0).toFixed(0)}px ≈ ${Math.round(constants.game.moveSpeed * 0.75 * 0.6)}）`);
 // 悬停：鼠标放星云附近（水平差50px），1.2秒内应到达目标点（鼠标上方200px=星云当前高度）并悬停
-const hx = neb.x + 50, hy = neb.y + 200;
+const hx = neb.x + 50, hy = neb.y + 300;
 const hoverY0 = neb.y;
 for (let t = 0; t < 75; t++) stepMatch(m5, [{ mx: hx, my: hy }, {}]);
-ok(Math.abs(neb.y - hoverY0) < 8 && Math.abs(neb.x - hx) < 6, `追踪鼠标上方200px并悬停（偏移${Math.hypot(neb.x - hx, neb.y - hoverY0).toFixed(1)}px）`);
+ok(Math.abs(neb.y - hoverY0) < 8 && Math.abs(neb.x - hx) < 6, `追踪鼠标上方300px并悬停（偏移${Math.hypot(neb.x - hx, neb.y - hoverY0).toFixed(1)}px）`);
 // 改变鼠标方向后星云跟随转向
 stepMatch(m5, [{ mx: hx - 400, my: hy }, {}]); // L侧鼠标改到星云正左方
 const vx2 = m5.nebulas[0].vx;
@@ -127,7 +127,7 @@ for (let t = 0; t < 36; t++) {
   }
   snapshot = now;
 }
-ok(genCount >= 34 && genCount <= 38, `0.6秒生成约36发（每帧1发，实际${genCount}）`);
+ok(genCount >= 8 && genCount <= 10, `0.6秒生成约9发（每4帧1发，实际${genCount}）`);
 ok(anyVx === 0 && minVy <= 30.1, `生成弹无初速度（vx恒0，最小vy=${minVy.toFixed(1)}≈单帧重力30）`);
 const BD_IM = constants.ui.bulletDraw.icegodmelon; // 基准36.75
 ok(allSz.length > 0 && allSz.every(sz => sz >= BD_IM * 0.5 - 0.01 && sz <= BD_IM * 1.5 + 0.01), `弹大小=基准36.75×50%~150%（样本${allSz.length}，${Math.min(...allSz).toFixed(1)}~${Math.max(...allSz).toFixed(1)}）`);

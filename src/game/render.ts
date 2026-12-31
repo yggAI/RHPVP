@@ -150,6 +150,15 @@ export class Renderer {
         this.bigFx.push({ x, y, life: 0.55, max: 0.55, ring: true, r: 75, color: '143,232,255' });
         this.burst(x, y, 0, 14, ['#8fe8ff', '#c9f2ff', '#ffffff'], 180, 0.5);
       }
+      else if (type === 'stpart') { // 【超时空值】粒子：淡白色半透明小粒，自角色身上向外缓慢飘散
+        const a = Math.random() * Math.PI * 2;
+        this.particles.push({ x: x + (Math.random() - 0.5) * 30, y: y + (Math.random() - 0.5) * 36, vx: Math.cos(a) * 40, vy: Math.sin(a) * 40 - 20, life: 0.6, max: 0.6, r: 2.6, c: 'rgba(255,255,255,0.5)' });
+      }
+      else if (type === 'stburst') { // 【超时空值】爆发：白色冲击环+白屑爆发（≥40触发）
+        this.bigFx.push({ x, y, life: 0.6, max: 0.6, ring: true, r: 220, color: '255,255,255' });
+        this.burst(x, y, 0, 22, ['#ffffff', '#e8f0ff', '#c8d8ff'], 420, 0.6);
+        this.shake = Math.max(this.shake, 10);
+      }
       else if (type === 'doomblast') { // [毁灭菇爆炸]：爆炸云图（紫云高350px）+ 半透明淡紫覆盖圈（半径400）
         this.bigFx.push({ x, y, life: 0.95, max: 0.95 });
         this.burst(x, y - 120, 0, 26, ['#b48ae0', '#8a5cc8', '#e6d4ff', '#6a3fa0'], 480, 0.7);
