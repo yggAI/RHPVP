@@ -1,6 +1,6 @@
 /* 究极聚爆窝瓜（重做版）：敌人高度瞬移/梯形伤害/二段跳/E聚爆冲刺充能/荒芜俯冲/Q核爆樱桃爆炸/辐射场
    大逃杀回血1.5N倍 */
-import { createMatch, stepMatch, BULLET_TYPES, DT } from '../src/game/sim.ts';
+import { createMatch, stepMatch, BULLET_TYPES, BULLET_HIT_R, DT } from '../src/game/sim.ts';
 import { CHARACTERS } from '../src/game/chars.ts';
 import { constants } from '../src/lib/constants.ts';
 
@@ -13,6 +13,7 @@ let passed = 0, failed = 0;
 const ok = (v, msg) => { if (v) passed++; else { failed++; console.log('FAIL | ' + msg); } };
 
 ok(IDX === 10, `角色注册（索引${IDX}）`);
+ok(BULLET_TYPES.length === 19 && BULLET_HIT_R.length === 19 && BULLET_HIT_R[18] === 24.5 && BULLET_HIT_R[16] === 15, `碰撞半径表19项（nukeb=24.5/squashhop=15）`);
 ok(U.ability.kind === 'burstdash' && U.ult.kind === 'squashquake', `E/Q kind`);
 ok(U.cooldown === 1 && U.ability.cooldown === 3 && U.ability.startCd === 3 && U.ult.cooldown === 10 && U.ult.startCd === 10, `冷却：普攻1/E3开局/Q10开局`);
 ok(U.slamTrap.trapDmg === 300 && U.pressureSlam.trapDmg === 1800 && U.ult.trapDmg === 1800, `伤害配置300/1800/1800`);

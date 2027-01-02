@@ -123,6 +123,8 @@ export const PH = G.hitbox.height;         // height (matches the ring diameter)
 const BULLET_SPEED = G.bulletSpeed;
 const RING_R = G.ringRadius; // 植物光环半径（与 sprite.js: TARGET_MAX/2 + RING_PAD 一致）
 export const BULLET_TYPES = G.bulletTypes as unknown as string[];
+/** 子弹碰撞半径回退表（按 bt 索引）：= 渲染直径(bulletDraw)的一半；弹体 r 未设置时生效，保证所有子弹都有正确的碰撞体积 */
+export const BULLET_HIT_R: number[] = [12.25, 12.25, 24.5, 18.375, 12.25, 24.5, 18.375, 18.375, 12.25, 17, 12.25, 18.375, 61.25, 18.375, 12.25, 18.375, 15, 15, 24.5];
 const SPRUCE_TICK_CR = constants.game.spruce.contactRadius; // 杉叶子弹接触判定半径（贴图36.75的一半）
 const SPRUCE_TRACK_R = G.trackRadius;     // 追踪子弹索敌半径
 const FREEZE_DUR = G.freeze.duration;     // 【冻结】持续
@@ -1561,7 +1563,7 @@ function stepBullets(m: Match) {
   for (let i = m.bullets.length - 1; i >= 0; i--) {
     const b = m.bullets[i];
     b.life -= DT;
-    const br = b.r || 0;
+    const br = b.r || BULLET_HIT_R[b.bt] || 0; // 碰撞半径：优先弹体自带r，否则按类型回退（渲染尺寸的一半）
     let dead = b.life <= 0;
 
     // 杨桃流星：正上方坠下（旋转由渲染层处理），落地触发范围伤害+144星弹散射；下落途中不与敌人碰撞
