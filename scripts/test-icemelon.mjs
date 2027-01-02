@@ -36,7 +36,7 @@ const foeY0 = foe.y;
 const dmg1 = MAX_HP - foe.hp;
 ok(dmg1 === 300, `命中冰爆对敌人300伤害（实际${dmg1}）`);
 ok(foe.fz === 40, `冻结值：命中20+爆炸20=40（实际${foe.fz}）`);
-ok(Math.abs(me.abilityCd - (5 - (hitT + 1) * DT - 0.5)) < 0.06 && Math.abs(me.qCd - (16 - (hitT + 1) * DT - 0.5)) < 0.06, `命中减E/Q各0.5秒冷却（E=${me.abilityCd.toFixed(2)} Q=${me.qCd.toFixed(2)}，命中帧${hitT}）`);
+ok(Math.abs(me.abilityCd - (5 - (hitT + 1) * DT)) < 0.06 && Math.abs(me.qCd - (16 - (hitT + 1) * DT - 0.3)) < 0.06, `命中减Q 0.3秒冷却、E不减（E=${me.abilityCd.toFixed(2)} Q=${me.qCd.toFixed(2)}，命中帧${hitT}）`);
 ok(!m.bullets.some(b => b.iceMelon && b.owner === 0), `命中后消失`);
 
 // ===== 扩散超时空：范围内有stv>0敌人→所有+1.5；无→不加 =====

@@ -13,12 +13,12 @@ ok(me.abilityCd === 0 && me.qCd === 0, `开局技能无冷却（E=${me.abilityCd
 for (let t = 0; t < 200; t++) stepMatch(m, [{}, {}]);
 ok(m.phase === 'fight', '进入战斗阶段');
 
-// 闪避不消耗体力
+// 玩家闪避正常消耗体力（实战木桩模式玩家正常体力）
 me.stam = 40;
 const xBefore = me.x;
 stepMatch(m, [{ dodge: true, mx: me.x + 100, my: me.y - 31.5 }, {}]);
 stepMatch(m, [{}, {}]);
-ok(me.stam > 39 && me.stam <= 41, `木桩模式闪避不消耗体力（stam=${me.stam.toFixed(1)}，仅回体无扣除）`);
+ok(me.stam > 10 && me.stam < 17, `玩家闪避正常消耗体力（stam=${me.stam.toFixed(1)}，40-25+回体）`);
 ok(Math.abs(me.x - xBefore) > 10, `闪避位移正常（位移${Math.abs(me.x - xBefore).toFixed(0)}px）`);
 
 // 弹寿命5秒

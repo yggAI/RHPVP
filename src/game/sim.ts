@@ -715,7 +715,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       dir = aimdx > 0 ? 1 : aimdx < 0 ? -1 : 1;                 // 正中向右
     }
     const dist = (Math.abs(p.vx) + MOVE_SPEED) * G.dash.distScale;
-    if (!m.dummyMode || p.dummyLive) p.stam -= STAM_COST; // 打靶木桩闪避不消耗体力；实战木桩与玩家正常消耗
+    if (!m.dummyMode || p.dummyLive || p.i === 0) p.stam -= STAM_COST; // 实战模式：玩家与实战木桩正常消耗体力；打靶木桩闪避不消耗
     p.x = clamp(p.x + dir * dist, PW, ARENA.w - PW);
     // 卡入地里/平台体：上浮到所在平台顶面
     for (const pl of PLATFORMS) {
@@ -1572,7 +1572,7 @@ function stepBullets(m: Match) {
               addFzVal(m, p, b.fzAdd);
               if (b.basic) {
                 const ow = m.players[b.owner];
-                if (ow) { ow.abilityCd = Math.max(0, ow.abilityCd - 0.5); ow.qCd = Math.max(0, ow.qCd - 0.5); }
+                if (ow) ow.qCd = Math.max(0, ow.qCd - 0.3); // 普攻命中减Q 0.3秒冷却（E不减）
               }
               iceMelonBlast(m, b);
               dead = true;
@@ -1933,23 +1933,47 @@ export function aiInput(m, me) {
     inp.my = sy + adx * sin + ady * cos;
   }
 
-  // 炼狱CPU：根据子弹速度与敌人当前位置、速度和重力预判拦截点瞄准（含重力定点迭代求解）
+  // 炼狱CPU：根据子弹速度与敌人当前位置、速度和重力预判拦截点瞄准。
+  // 敌人轨迹逐小步模拟：下落穿过平台顶面（且水平位置在平台范围内）→ 被平台拦截，
+  // 被拦截后重力加速度取0（贴平台顶水平移动），按新轨迹继续预判
   if (cpuDiff === 'inferno') {
     const sx = me.x, sy = me.y - 34.75;
     const sp = (w && w.speed) || BULLET_SPEED; // 该CPU自身子弹速度
     const tvx = foe.vx || 0, tvy = foe.vy || 0;
-    const g = foe.onGround ? 0 : GRAVITY; // 敌人站在平台上/贴地时不受重力下坠，重力预判不生效
-    // 敌人未来位置：x(t)=x0+vx·t（水平匀速）；y(t)=y0+vy·t+½·g·t²（竖直受重力，贴地为0）；
-    // 落地后停在地面：竖直预测钳制到地面。定点迭代：t ← |预测点-枪口|/弹速，收敛极快（弹速远大于敌速）
+    /** 敌人在t秒后的竖直位置：逐0.05s步进模拟重力+平台/地面拦截（被拦截后重力取0，y固定在拦截面） */
+    const enemyAt = (t: number) => {
+      let fy = foe.y - 34.75, fv = tvy;
+      let g0 = foe.onGround ? 0 : GRAVITY;
+      let grounded = foe.onGround;
+      for (let el = t; el > 0; el -= 0.05) {
+        const dt2 = Math.min(0.05, el);
+        const px = foe.x + tvx * (t - el); // 当前时刻的水平位置
+        if (!grounded) {
+          const py = fy + fv * dt2 + 0.5 * g0 * dt2 * dt2;
+          if (fv > 0) { // 下落中：检查平台/地面拦截
+            let landed = false;
+            for (const pl of PLATFORMS) {
+              if (fy <= pl.y + 0.01 && py >= pl.y && px > pl.x - PW && px < pl.x + pl.w + PW) {
+                fy = pl.y - 34.75; fv = 0; g0 = 0; grounded = true; landed = true; break; // 被平台拦截：重力取0
+              }
+            }
+            if (!landed && py >= ARENA.ground - 34.75) { fy = ARENA.ground - 34.75; fv = 0; g0 = 0; grounded = true; } // 落地面：重力取0
+            else if (!landed) { fy = py; fv += g0 * dt2; }
+          } else { fy += fv * dt2; fv += g0 * dt2; } // 上升段无拦截
+        }
+        // grounded：贴平台/地面，y不变（重力0）
+      }
+      return fy;
+    };
+    // 定点迭代：t ← |预测点-枪口|/弹速，收敛极快（弹速远大于敌速）
     let t = Math.hypot(foe.x - sx, foe.y - 34.75 - sy) / sp;
     for (let k = 0; k < 6; k++) {
-      let py = (foe.y - 34.75) + tvy * t + 0.5 * g * t * t;
-      py = Math.min(py, ARENA.ground - 34.75); // 敌人落地后不再下坠（大地图地面随ARENA）
+      const py = enemyAt(t);
       t = Math.hypot((foe.x + tvx * t) - sx, py - sy) / sp;
     }
     t = clamp(t, 0, 2.5); // 过长外推误差大，截断
     inp.mx = foe.x + tvx * t;
-    inp.my = Math.min((foe.y - 34.75) + tvy * t + 0.5 * g * t * t, ARENA.ground - 34.75);
+    inp.my = enemyAt(t);
   }
 
   // 视野：与玩家距离小于视野半径（约一屏）才算"看到"；移动不受影响，攻击受视野限制
