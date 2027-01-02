@@ -203,19 +203,19 @@ export const constants = {
       ult: { kind: 'nebula', cooldown: 16, startCd: 16, dur: 8, spawnUp: 300, width: 300, speedMul: 1, hoverUp: 300, spawnEvery: 4 / 60, /* 每4帧生成1发 */ spawnHalf: 150, sizeMin: 0.5, sizeMax: 1.5 },
     },
     squashblast: {
-      // 究极聚爆窝瓜：普攻=聚爆猛砸（瞬移至最近敌人高度+等腰梯形范围伤害）；二段跳；
+      // 究极聚爆窝瓜：普攻=聚爆猛砸（冷却1秒，瞬移至最近敌人高度+等腰梯形范围伤害）；二段跳；
       // E=聚爆冲刺（向鼠标快速位移≤500px+获得1层【高压聚爆】充能）；
       // 充能>0时普攻替换为【荒芜俯冲】（消耗1层，更大伤害的梯形范围攻击）；
       // Q=聚爆狂澜（瞬移至最近敌人高度+超大梯形范围伤害+【核爆樱桃爆炸】）：
       //   半径600内3600伤害+半径500红黑【辐射】场（持续8秒，每帧对碰到敌人造成(8-存在秒数)*2伤害）
       //   +向自身周围一圈射出36枚核能爆破子弹（150%弹速、200%弹体、正常飞行，碰敌人或地面爆炸：半径150、300伤害）
-      type: 'slam', dmg: 300, cooldown: 1.5, speedMul: 1, life: 0,
+      type: 'slam', dmg: 300, cooldown: 1, speedMul: 1, life: 0,
       slam: true, doubleJump: true,
       ai: { prefDist: 0, prefRange: 120 }, // CPU合适距离：贴身（0像素）
-      // E聚爆冲刺：冷却5秒（开局即进入5秒冷却），向鼠标快速位移≤500px，获得1层【高压聚爆】充能
-      ability: { kind: 'burstdash', cooldown: 5, startCd: 5, dashLen: 500, charge: 1 },
-      // Q聚爆狂澜：冷却15秒（开局即进入15秒冷却，仅敌人上方可释放），瞬移至最近敌人高度+超大梯形（1500/300/300）1800伤害+核爆樱桃爆炸
-      ult: { kind: 'squashquake', cooldown: 15, startCd: 15, trapBottom: 1500, trapTop: 300, trapH: 300, trapDmg: 1800, nuke: { r: 600, dmg: 3600, radR: 500, radDur: 5, radDmgMul: 1, bullets: 36, bSpeedMul: 1.5, bSizeMul: 2, blastR: 150, blastDmg: 300 } },
+      // E聚爆冲刺：冷却3秒（开局即进入3秒冷却），向鼠标快速位移≤500px，获得1层【高压聚爆】充能
+      ability: { kind: 'burstdash', cooldown: 3, startCd: 3, dashLen: 500, charge: 1 },
+      // Q聚爆狂澜：冷却12秒（开局即进入12秒冷却，仅敌人上方可释放），瞬移至最近敌人高度+超大梯形（1500/300/300）1800伤害+核爆樱桃爆炸
+      ult: { kind: 'squashquake', cooldown: 12, startCd: 12, trapBottom: 1500, trapTop: 300, trapH: 300, trapDmg: 1800, nuke: { r: 600, dmg: 3600, radR: 500, radDur: 5, radDmgMul: 1, bullets: 36, bSpeedMul: 1.5, bSizeMul: 2, blastR: 150, blastDmg: 300 } },
       // 【荒芜俯冲】（高压聚爆充能>0时普攻替换）：消耗1层充能，瞬移至最近敌人高度+梯形（500/75/150）1800伤害
       pressureSlam: { trapBottom: 500, trapTop: 75, trapH: 150, trapDmg: 1800 },
       // 普攻【聚爆猛砸】：仅敌人上方可释放，梯形（500/75/150）300伤害

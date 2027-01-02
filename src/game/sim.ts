@@ -1013,7 +1013,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         }
       }
     } else if (ab && ab.kind === 'burstdash') {
-      // E聚爆冲刺（究极聚爆窝瓜）：5秒冷却（开局即进入冷却），向鼠标处快速移动至多500像素，随后获得1层【高压聚爆】充能
+      // E聚爆冲刺（究极聚爆窝瓜）：3秒冷却（开局即进入冷却），向鼠标处快速移动至多500像素，随后获得1层【高压聚爆】充能
       if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen && !stLock) { // 修复：补上冷却判定（此前可无视冷却连放）
         p.abilityBuf = 0;
         p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
@@ -1224,7 +1224,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         p.kick = 1;
       }
     } else if (ult && ult.kind === 'squashquake') {
-      // Q聚爆狂澜（究极聚爆窝瓜）：仅当自身位于敌人上方时才能施放——瞬移至最近敌人的高度+超大等腰梯形范围伤害1800+【核爆樱桃爆炸】：
+      // Q聚爆狂澜（究极聚爆窝瓜）：12秒冷却（开局即进入冷却）——仅当自身位于敌人上方时才能施放：瞬移至最近敌人的高度+超大等腰梯形范围伤害1800+【核爆樱桃爆炸】：
       // 半径600内3600伤害+半径500红黑【辐射】场（8秒，每帧对碰到敌人(8-存在秒数)*2伤害）+36枚核能爆破子弹环形散射（150%弹速/200%弹体，碰敌人或地面爆炸：半径150、300伤害）
       if (p.qBuf > 0 && p.qCd <= 0 && !frozen && !stLock) {
         if (!aboveNearestFoe(m, p)) p.qBuf = 0; // 不在敌人上方：按键缓冲取消（避免回到上方后延迟自动补放）

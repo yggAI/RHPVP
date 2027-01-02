@@ -14,7 +14,7 @@ const ok = (v, msg) => { if (v) passed++; else { failed++; console.log('FAIL | '
 
 ok(IDX === 10, `角色注册（索引${IDX}）`);
 ok(U.ability.kind === 'burstdash' && U.ult.kind === 'squashquake', `E/Q kind`);
-ok(U.cooldown === 1.5 && U.ability.startCd === 5 && U.ult.startCd === 15, `冷却：普攻1.5/E5开局/Q15开局`);
+ok(U.cooldown === 1 && U.ability.cooldown === 3 && U.ability.startCd === 3 && U.ult.cooldown === 12 && U.ult.startCd === 12, `冷却：普攻1/E3开局/Q12开局`);
 ok(U.slamTrap.trapDmg === 300 && U.pressureSlam.trapDmg === 1800 && U.ult.trapDmg === 1800, `伤害配置300/1800/1800`);
 ok(U.ult.nuke && U.ult.nuke.dmg === 3600 && U.ult.nuke.bullets === 36 && U.ult.nuke.radR === 500 && U.ult.nuke.radDur === 5 && U.ult.nuke.radDmgMul === 1 && U.ult.nuke.blastR === 150 && U.ult.nuke.blastDmg === 300, `核爆配置3600/36弹/辐射500·5秒·(5-存在秒数)/弹爆150·300`);
 
@@ -31,7 +31,7 @@ hitMark = m.dummyHits.length;
 stepMatch(m, [{ shoot: true, mx: 800, my: GROUND }, {}]);
 ok(Math.abs(me.y - GROUND) < 1, `普攻瞬移至敌人高度（y=${me.y.toFixed(0)}）`);
 ok(newDmg() === 300, `普攻梯形伤害300（${newDmg()}）`);
-ok(Math.abs(me.shootCd - 1.5) < 0.06, `普攻冷却1.5秒（${me.shootCd.toFixed(2)}）`);
+ok(Math.abs(me.shootCd - 1) < 0.06, `普攻冷却1秒（${me.shootCd.toFixed(2)}）`);
 
 // ===== 2) 敌人在高处：自身更高时瞬移对齐其高度 =====
 me.x = 600; me.y = GROUND - 300; foe.x = 650; foe.y = GROUND - 180; // 敌人悬空高度1540，自身1420更高：可施放
@@ -76,11 +76,11 @@ stepMatch(m, [{ ability: true, mx: ex0 + 3000, my: GROUND - 100 }, {}]);
 const moved = me.x - ex0;
 ok(Math.abs(moved - 500) < 40, `E位移上限500（位移${moved.toFixed(0)}）`);
 ok(me.pressureCharge === 1, `获得1层高压聚爆充能（${me.pressureCharge}）`);
-ok(me.abilityCd > 4.9, `E冷却5秒（${me.abilityCd.toFixed(2)}）`);
+ok(me.abilityCd > 2.9, `E冷却3秒（${me.abilityCd.toFixed(2)}）`);
 // 开局冷却：新对局 E 初始冷却5秒
 const m0 = createMatch(400, [CHARACTERS[10].weapon, CHARACTERS[10].weapon], { dummy: true });
-ok(Math.abs((m0.players[0].abilityCd || 5) - 5) < 0.06, `E开局冷却5秒（${(m0.players[0].abilityCd || 0).toFixed(2)}）`);
-ok(Math.abs((m0.players[0].qCd || 15) - 15) < 0.06, `Q开局冷却15秒（${(m0.players[0].qCd || 0).toFixed(2)}）`);
+ok(Math.abs((m0.players[0].abilityCd || 3) - 3) < 0.06, `E开局冷却3秒（${(m0.players[0].abilityCd || 0).toFixed(2)}）`);
+ok(Math.abs((m0.players[0].qCd || 12) - 12) < 0.06, `Q开局冷却12秒（${(m0.players[0].qCd || 0).toFixed(2)}）`);
 
 // ===== 5) 荒芜俯冲：充能>0时普攻替换，消耗1层，1800伤害（需自身在敌人上方） =====
 me.shootCd = 0;
