@@ -23,9 +23,12 @@ dummy.x = me.x + 420;
   ok(m9.players[0].stam <= 99 && m9.players[0].stam > 50, `普通模式闪避消耗25（stam=${m9.players[0].stam.toFixed(1)}）`);
 }
 me.stam = 100;
+const du = m.players[1];
+du.stam = 100;
 stepMatch(m, [{ dodge: true, mx: me.x + 100, my: me.y - 31.5 }, {}]);
 stepMatch(m, [{}, {}]);
-ok(me.stam > 99, `木桩模式闪避仍免费（stam=${me.stam.toFixed(1)}）`);
+ok(me.stam > 70 && me.stam < 80, `木桩模式下玩家闪避正常消耗体力（stam=${me.stam.toFixed(1)}）`);
+ok(du.stam > 99, `打靶木桩闪避仍免费（stam=${du.stam.toFixed(1)}）`);
 
 // ===== 普攻：两连发追踪命中160 =====
 me.abilityCd = 99; me.qCd = 99;

@@ -79,9 +79,9 @@ m4.bullets = m4.bullets.filter(b => b.owner === 0);
 m4.bullets.push({ x: 2400, y: GROUND - 40, vx: 0, vy: 0, owner: 0, dmg: 0, bt: 15, r: 0, life: 0.01, lob: true, iceMelon: true, fzAdd: 20, blastR: 75, blastDmg: 300, stAdd: 3 });
 stepMatch(m4, [{}, {}]);
 ok(Math.abs(m4.players[1].stv - 3) < 0.05 && m4.players[1].hp === MAX_HP - 300, `E弹爆炸：+3超时空值+300伤害`);
-// E冷却5秒
+// E冷却8秒
 const cdAfter = m4.players[0].abilityCd;
-ok(Math.abs(cdAfter - 5) < 0.05, `E冷却5秒（${cdAfter.toFixed(2)}）`);
+ok(Math.abs(cdAfter - 8) < 0.05, `E冷却8秒（${cdAfter.toFixed(2)}）`);
 
 // ===== Q极寒星云 =====
 const m5 = createMatch(405, [CHARACTERS[9].weapon, CHARACTERS[9].weapon], {});

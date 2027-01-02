@@ -657,12 +657,15 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
   }
 
   p.hurtTimer = Math.max(0, p.hurtTimer - DT);
-  // 【超时空值】≥40爆发：立即造成 值×100 伤害、归零，并进入3秒【超时空锁定】（不能AEQ移动和闪避）
-  if ((p.stv || 0) >= G.spaceTime.burstAt) {
-    dealDamage(m, p, Math.round(p.stv) * G.spaceTime.burstDmgPer, p.i);
+  // 【传送】：【超时空值】≥【传送临界】时触发——立即造成 值×100 伤害、归零，
+  // 并进入 值/20 秒【超时空锁定】（不能AEQ移动和闪避）；【传送临界】每被传送一次+40
+  if ((p.stv || 0) >= (p.teleThreshold || G.spaceTime.burstAt)) {
+    const stvAt = Math.round(p.stv);
+    dealDamage(m, p, stvAt * G.spaceTime.burstDmgPer, p.i);
     m.fx.push({ t: 'stburst', x: p.x, y: p.y - 31.5, dir: 0 });
     p.stv = 0;
-    p.stLockT = G.spaceTime.lockDur;
+    p.stLockT = stvAt / G.spaceTime.lockPerStv;
+    p.teleThreshold = (p.teleThreshold || G.spaceTime.burstAt) + G.spaceTime.thresholdStep;
   }
   p.stLockT = Math.max(0, (p.stLockT || 0) - DT);
   const stLock = (p.stLockT || 0) > 0; // 【超时空锁定】：不能AEQ移动和闪避
@@ -731,7 +734,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
 
   // 移动：冻结值>0移速75%；【超时空值】减速与冻结值减速乘算：移速=(1-2.5%×值)×正常移速；完全冰冻移速0
   const stv = p.stv || 0;
-  const stMul = 1 - G.spaceTime.slowMul * stv;
+  const stMul = Math.pow(G.spaceTime.slowBase, stv); // 移速=正常×0.96^值
   const spd = frozen || stLock ? 0 : MOVE_SPEED * (p.fz > 0 ? 0.75 : 1) * stMul;
   const dir = frozen || stLock ? 0 : (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
   if (dir !== 0) {

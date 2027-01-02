@@ -27,21 +27,22 @@ const dec0 = p1.stv;
 for (let t = 0; t < 120; t++) stepMatch(m, [{}, {}]);
 ok(Math.abs(p1.stv - dec0) < 0.05, `超时空不随时间衰减（${p1.stv.toFixed(1)} → ${dec0.toFixed(1)}）`);
 
-// ---- 3) ≥40 爆发：伤害=值×100、归零、3秒禁AEQ移动闪避 ----
+// ---- 3) 【传送】：≥传送临界(40)触发——伤害=值×100、归零、锁定=值/20秒、临界+40 ----
 p1.stv = 42;
 const hp0 = p1.hp;
 p1.hurtTimer = 0;
 stepMatch(m, [{}, {}]);
-ok(p1.hp === hp0 - 42 * 100, `爆发伤害=值×100（${hp0 - p1.hp}=${42 * 100}）`);
-ok(p1.stv === 0, `爆发后归零（stv=${p1.stv}）`);
-ok(p1.stLockT > 2.9, `进入3秒超时空锁定（stLockT=${p1.stLockT.toFixed(2)}）`);
+ok(p1.hp === hp0 - 42 * 100, `传送伤害=值×100（${hp0 - p1.hp}=${42 * 100}）`);
+ok(p1.stv === 0, `传送后归零（stv=${p1.stv}）`);
+ok(Math.abs(p1.stLockT - 42 / 20) < 0.05, `锁定=值/20秒（stLockT=${p1.stLockT.toFixed(2)}≈2.1）`);
+ok(p1.teleThreshold === 80, `传送临界+40（${p1.teleThreshold}）`);
 // 锁定期：移动被禁（vx 保持0）、闪避被禁（体力不减）、普攻被禁
 p1.stam = 100;
 stepMatch(m, [{}, { right: true, dodge: true, shoot: true, ability: true, ult: true, jump: true, mx: 2400, my: GROUND - 34.75 }]);
 ok(p1.x === 2400, `锁定期移动被禁（x=${p1.x.toFixed(1)}）`);
 ok(p1.stam === 100, `锁定期闪避被禁（体力未消耗）`);
 ok(p1.shootCd === 0 && !m.bullets.some(b => b.owner === 1), `锁定期普攻被禁`);
-// 3秒（180帧）后恢复（清冻结值避免干扰）
+// 锁定结束恢复（清冻结值避免干扰）
 p1.fz = 0; p1.fzT = 0;
 p1.stLockT = 0.02;
 stepMatch(m, [{ right: true, mx: 2400, my: GROUND - 34.75 }, {}]);
@@ -49,6 +50,19 @@ ok(p1.stLockT <= 0.02, `锁定计时结束`);
 // 恢复后可移动
 for (let t = 0; t < 10; t++) stepMatch(m, [{}, { right: true, mx: 2400, my: GROUND - 34.75 }]);
 ok(p1.x > 2400 || Math.abs(p1.vx) > 0, `锁定解除后可移动`);
+
+// 传送临界递增：stv=80 才再次触发（stv=79 不触发，=80 触发且锁定=4秒、临界=120）
+p1.stv = 79;
+const hp1 = p1.hp;
+p1.hurtTimer = 0;
+stepMatch(m, [{}, {}]);
+ok(p1.hp === hp1 && p1.stv === 79, `stv=79未达临界80不触发（stv=${p1.stv}）`);
+p1.stv = 80;
+p1.hurtTimer = 0;
+stepMatch(m, [{}, {}]);
+ok(p1.hp === hp1 - 80 * 100, `stv=80触发传送（伤害${hp1 - p1.hp}）`);
+ok(Math.abs(p1.stLockT - 4) < 0.05, `锁定=80/20=4秒（${p1.stLockT.toFixed(2)}）`);
+ok(p1.teleThreshold === 120, `传送临界再+40（${p1.teleThreshold}）`);
 
 // ---- 4) 全图追踪锁定：锁定后离开150px仍追踪、目标死亡不切换 ----
 const m2 = createMatch(405, [CHARACTERS[3].weapon, CHARACTERS[9].weapon], {}); // 云杉（追踪弹） vs 冰瓜

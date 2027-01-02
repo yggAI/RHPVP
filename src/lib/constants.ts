@@ -31,11 +31,12 @@ export const constants = {
       spreadAdd: 1.5,                       // 【扩散超时空值】：范围内有超时空值>0的敌人→范围内所有敌人+1.5
     },
     spaceTime: {
-      decayPerSec: 0,   // 【超时空值】不衰减（仅≥40爆发归零）
-      slowMul: 0.025,   // 移速=正常×(1-2.5%×值)（与冻结值减速乘算）
-      burstAt: 40,      // ≥40爆发：立即造成 值×100 伤害并归零
-      burstDmgPer: 100, // 爆发伤害系数（每点超时空值100伤害）
-      lockDur: 3,       // 爆发后【超时空锁定】3秒：不能AEQ移动和闪避
+      decayPerSec: 0,   // 【超时空值】不衰减
+      slowBase: 0.96,   // 移速=正常×0.96^值（与冻结值减速乘算）
+      burstAt: 40,      // 【传送临界】初始40，每被【传送】一次+40
+      thresholdStep: 40, // 每次被传送后临界+40
+      burstDmgPer: 100, // 【传送】伤害系数（每点超时空值100伤害）
+      lockPerStv: 20,   // 【传送】锁定时长=值/20 秒：不能AEQ移动和闪避
       burstAdd: 3,      // E弹爆炸直接+3
     },
     defaultWeapon: { dmg: 8, cooldown: 0.16 }, // 无武器/占位（orb 弹）
@@ -195,8 +196,8 @@ export const constants = {
       type: 'lob', count: 1, dmg: 0, cooldown: 0.35, bullet: 'icegodmelon', speedMul: 1.5, life: 1.5, lob: true,
       iceMelon: true, fzAdd: 20, blastR: 75, blastDmg: 300,
       ai: { prefDist: 400, prefRange: 150 },
-      // E极寒弹幕：冷却5秒，向鼠标±5°内均匀发射10发同普攻的投手弹（大小200%基准=73.5）；爆炸时改为直接+3【超时空值】
-      ability: { kind: 'melonspray', cooldown: 5, startCd: 5, shots: 10, spreadDeg: 10, stAdd: 3, szMul: 2 },
+      // E极寒弹幕：冷却8秒，向鼠标±10°内均匀发射10发同普攻的投手弹（大小200%基准=73.5）；爆炸时改为直接+3【超时空值】
+      ability: { kind: 'melonspray', cooldown: 8, startCd: 8, shots: 10, spreadDeg: 10, stAdd: 3, szMul: 2 },
       // Q极寒星云：冷却16秒，自身上方300px召唤青蓝星云（横向长300px），持续追踪当前鼠标上方200px处（75%玩家移速，接近时悬停），存在8秒；
       // 期间持续在星云横向±150px处每帧生成1发50%~150%大小的投手弹（无初速度，重力下落），爆炸同普攻（扩散超时空）
       ult: { kind: 'nebula', cooldown: 16, startCd: 16, dur: 8, spawnUp: 300, width: 300, speedMul: 1, hoverUp: 300, spawnEvery: 4 / 60, /* 每4帧生成1发 */ spawnHalf: 150, sizeMin: 0.5, sizeMax: 1.5 },
