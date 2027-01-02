@@ -555,8 +555,11 @@ function fireShot(m: Match, p: Player, w: WeaponDef, isFin: boolean, inp: InputS
     if (w.sun && w.sun.hitGain) bullet.sunGain = w.sun.hitGain; // 击中敌人获得阳光
   }
   if (w.iceMelon) {
-    // 冰神西瓜弹：命中不造成伤害并消失（命中施加冻结值），消失时冰爆（范围伤害+冻结值+超时空）
+    // 冰神西瓜普攻弹：大小150%（55.125）；命中不造成伤害并消失（命中施加冻结值），
+    // 命中减少E与Q各0.5秒冷却；消失时冰爆（范围伤害+冻结值+超时空）
     bullet.iceMelon = true;
+    bullet.sz = constants.ui.bulletDraw.icegodmelon * 1.5;
+    bullet.basic = true; // 普攻弹标记：命中减E/Q冷却判定用（E弹/星云雨弹无此标记）
     bullet.fzAdd = w.fzAdd || G.iceMelon.fzAdd;
     bullet.blastR = w.blastR || G.iceMelon.blastR;
     bullet.blastDmg = w.blastDmg || G.iceMelon.blastDmg;
@@ -654,7 +657,6 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
   }
 
   p.hurtTimer = Math.max(0, p.hurtTimer - DT);
-  p.stv = Math.max(0, (p.stv || 0) - G.spaceTime.decayPerSec * DT); // 【超时空值】每秒-1，最少0
   // 【超时空值】≥40爆发：立即造成 值×100 伤害、归零，并进入3秒【超时空锁定】（不能AEQ移动和闪避）
   if ((p.stv || 0) >= G.spaceTime.burstAt) {
     dealDamage(m, p, Math.round(p.stv) * G.spaceTime.burstDmgPer, p.i);
@@ -713,7 +715,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
       dir = aimdx > 0 ? 1 : aimdx < 0 ? -1 : 1;                 // 正中向右
     }
     const dist = (Math.abs(p.vx) + MOVE_SPEED) * G.dash.distScale;
-    if (!m.dummyMode) p.stam -= STAM_COST; // 木桩模式：闪避不消耗体力
+    if (!m.dummyMode || p.dummyLive) p.stam -= STAM_COST; // 打靶木桩闪避不消耗体力；实战木桩与玩家正常消耗
     p.x = clamp(p.x + dir * dist, PW, ARENA.w - PW);
     // 卡入地里/平台体：上浮到所在平台顶面
     for (const pl of PLATFORMS) {
@@ -1566,8 +1568,12 @@ function stepBullets(m: Match) {
           if ((b.hitT || 0) > 0) break; // 命中冷却中：跳过全部敌人判定
           if (b.x + br > p.x - PW && b.x - br < p.x + PW && b.y + br > p.y - PH && b.y - br < p.y) {
             if (b.iceMelon) {
-              // 冰神西瓜弹：命中不造成伤害并消失——命中施加冻结值，然后消失冰爆
+              // 冰神西瓜弹：命中不造成伤害并消失——命中施加冻结值；普攻弹命中减少E/Q各0.5秒冷却，然后消失冰爆
               addFzVal(m, p, b.fzAdd);
+              if (b.basic) {
+                const ow = m.players[b.owner];
+                if (ow) { ow.abilityCd = Math.max(0, ow.abilityCd - 0.5); ow.qCd = Math.max(0, ow.qCd - 0.5); }
+              }
               iceMelonBlast(m, b);
               dead = true;
               break;

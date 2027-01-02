@@ -22,10 +22,10 @@ p1.fz = 0; p1.fzT = 0;
 p1.fzCrit = G.freeze.critBase;
 const stvBefore = p1.stv;
 
-// ---- 2) 衰减每秒-1 ----
+// ---- 2) 不衰减 ----
 const dec0 = p1.stv;
-for (let t = 0; t < 60; t++) stepMatch(m, [{}, {}]);
-ok(Math.abs((dec0 - p1.stv) - 1) < 0.05, `超时空每秒-1（衰减${(dec0 - p1.stv).toFixed(2)}）`);
+for (let t = 0; t < 120; t++) stepMatch(m, [{}, {}]);
+ok(Math.abs(p1.stv - dec0) < 0.05, `超时空不随时间衰减（${p1.stv.toFixed(1)} → ${dec0.toFixed(1)}）`);
 
 // ---- 3) ≥40 爆发：伤害=值×100、归零、3秒禁AEQ移动闪避 ----
 p1.stv = 42;

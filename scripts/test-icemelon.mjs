@@ -1,5 +1,5 @@
 /* 究极冰神西瓜：普攻冰瓜弹/冰爆/超时空系统/E极寒弹幕/Q极寒星云 */
-import { createMatch, stepMatch, BULLET_TYPES } from '../src/game/sim.ts';
+import { createMatch, stepMatch, BULLET_TYPES, DT } from '../src/game/sim.ts';
 import { constants } from '../src/lib/constants.ts';
 import { CHARACTERS } from '../src/game/chars.ts';
 
@@ -24,14 +24,19 @@ me.x = 400; me.y = GROUND; foe.x = 1100; foe.y = GROUND;
 stepMatch(m, [{ shoot: true, mx: 1100, my: GROUND - 34.75 }, {}]);
 const b0 = m.bullets.find(b => b.owner === 0 && b.iceMelon);
 ok(!!b0 && b0.bt === 15 && b0.lob && Math.abs(b0.life - 1.5) < 0.02 && b0.dmg === 0, `普攻发射冰瓜弹（lob/1.5s/弹伤0）`);
+ok(b0 && Math.abs(b0.sz - constants.ui.bulletDraw.icegodmelon * 1.5) < 0.6, `普攻冰瓜弹大小150%（${b0?.sz?.toFixed(1)} ≈ 55.1）`);
 ok(b0 && b0.blastR === 75 && b0.blastDmg === 300 && b0.fzAdd === 20, `爆炸参数（75px/300伤害/20冻结值）`);
+// 命中减E/Q各0.5秒冷却
+me.abilityCd = 5; me.qCd = 16;
 
 // ===== 命中：不伤害+20冻结值+消失冰爆（300伤害+20冻结值） =====
-for (let t = 0; t < 200 && m.bullets.some(b => b.iceMelon && b.owner === 0); t++) stepMatch(m, [{}, {}]);
+let hitT = -1;
+for (let t = 0; t < 200 && m.bullets.some(b => b.iceMelon && b.owner === 0); t++) { stepMatch(m, [{}, {}]); if (hitT < 0 && !m.bullets.some(b => b.iceMelon && b.owner === 0)) hitT = t; }
 const foeY0 = foe.y;
 const dmg1 = MAX_HP - foe.hp;
 ok(dmg1 === 300, `命中冰爆对敌人300伤害（实际${dmg1}）`);
 ok(foe.fz === 40, `冻结值：命中20+爆炸20=40（实际${foe.fz}）`);
+ok(Math.abs(me.abilityCd - (5 - (hitT + 1) * DT - 0.5)) < 0.06 && Math.abs(me.qCd - (16 - (hitT + 1) * DT - 0.5)) < 0.06, `命中减E/Q各0.5秒冷却（E=${me.abilityCd.toFixed(2)} Q=${me.qCd.toFixed(2)}，命中帧${hitT}）`);
 ok(!m.bullets.some(b => b.iceMelon && b.owner === 0), `命中后消失`);
 
 // ===== 扩散超时空：范围内有stv>0敌人→所有+1.5；无→不加 =====
@@ -53,7 +58,7 @@ m3.players[0].x = 2000; m3.players[1].x = 2100; m3.players[2].x = 2150;
 m3.players[0].y = GROUND; m3.players[1].y = GROUND; m3.players[2].y = GROUND;
 m3.bullets.push({ x: 2120, y: GROUND - 40, vx: 0, vy: 0, owner: 0, dmg: 0, bt: 15, r: 0, life: 0.01, lob: true, iceMelon: true, fzAdd: 20, blastR: 75, blastDmg: 300 });
 stepMatch(m3, [{}, {}]);
-ok(m3.players[1].stv === 0 && m3.players[2].stv === 0, `无超时空值敌人时不扩散`);
+ok((m3.players[1].stv || 0) === 0 && (m3.players[2].stv || 0) === 0, `无超时空值敌人时不扩散（stv=${m3.players[1].stv}/${m3.players[2].stv}）`);
 
 // ===== E极寒弹幕：10发±5° =====
 const m4 = createMatch(404, [CHARACTERS[9].weapon, CHARACTERS[9].weapon], {});
@@ -154,14 +159,12 @@ p6.stv = 10; // <20：1-2.5%×10=0.75
 // 白盒：检查乘子公式（通过stv设置后直接验证公式）
 const stMul10 = 1 - 0.025 * 10;
 ok(Math.abs(stMul10 - 0.75) < 0.001, `超时空10：移速${stMul10}`);
-const stMul30 = Math.pow(0.966, 10 + 30 / 2);
-ok(Math.abs(stMul30 - Math.pow(0.966, 25)) < 0.001, `超时空30：移速0.966^25=${stMul30.toFixed(3)}`);
-// 衰减：1秒后-1
+const stMul30 = 1 - 0.025 * 30;
+ok(Math.abs(stMul30 - 0.25) < 0.001, `超时空30：移速${stMul30.toFixed(2)}`);
+// 不衰减：2秒后保持不变
 p6.stv = 10;
-for (let t = 0; t < 60; t++) stepMatch(m6, [{}, {}]);
-ok(Math.abs(p6.stv - 9) < 0.05, `超时空每秒-1（${p6.stv.toFixed(2)}）`);
-for (let t = 0; t < 60 * 12; t++) stepMatch(m6, [{}, {}]);
-ok(p6.stv === 0, `衰减到0后不再减少（${p6.stv}）`);
+for (let t = 0; t < 120; t++) stepMatch(m6, [{}, {}]);
+ok(Math.abs(p6.stv - 10) < 0.05, `超时空不随时间衰减（${p6.stv.toFixed(2)}）`);
 
 console.log(`=== ${passed} 项通过, ${failed} 项失败 ===`);
 process.exit(failed ? 1 : 0);

@@ -31,7 +31,7 @@ export const constants = {
       spreadAdd: 1.5,                       // 【扩散超时空值】：范围内有超时空值>0的敌人→范围内所有敌人+1.5
     },
     spaceTime: {
-      decayPerSec: 1,   // 【超时空值】每秒-1，最少0
+      decayPerSec: 0,   // 【超时空值】不衰减（仅≥40爆发归零）
       slowMul: 0.025,   // 移速=正常×(1-2.5%×值)（与冻结值减速乘算）
       burstAt: 40,      // ≥40爆发：立即造成 值×100 伤害并归零
       burstDmgPer: 100, // 爆发伤害系数（每点超时空值100伤害）
