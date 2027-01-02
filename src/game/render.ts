@@ -29,6 +29,7 @@ export interface View {
   drones: Array<{ x: number; y: number; ow: number; f: number }>;
   auras?: Array<{ x: number; y: number; r: number; ow: number }>; // 圣光降临光圈
   neb?: Array<{ x: number; y: number; vx: number; vy: number; life: number; ow: number }>; // 极寒星云
+  rad?: Array<{ x: number; y: number; t: number; dur: number; r: number }>; // 【辐射】场
 }
 
 export class Renderer {
@@ -116,6 +117,12 @@ export class Renderer {
     this.bulletImages[bt] = img;
   }
 
+  nukeImg: HTMLImageElement | null = null;
+
+  setNukeImage(img: HTMLImageElement) {
+    this.nukeImg = img;
+  }
+
   setNebulaImage(img: HTMLImageElement) {
     this.nebulaImg = img;
   }
@@ -190,6 +197,17 @@ export class Renderer {
         const r = (fx as any).r || 100;
         this.bigFx.push({ x, y, life: 0.4, max: 0.4, ring: true, r, color: '255,120,50' });
         this.burst(x, y, 0, 10, ['#ff9800', '#3a2418', '#ff5722'], 240, 0.4);
+      }
+      else if (type === 'nukeblast') { // 【核爆樱桃爆炸】：红黑蘑菇云贴图（红黑部分等比缩放到高500px）+冲击环
+        this.bigFx.push({ x, y, life: 1.1, max: 1.1, nuke: true });
+        this.bigFx.push({ x, y, life: 0.7, max: 0.7, ring: true, r: 600, color: '255,80,50' });
+        this.burst(x, y - 40, 0, 30, ['#ff5722', '#8a1a0a', '#ffc107', '#3a1010'], 520, 0.7);
+        this.shake = Math.max(this.shake, 16);
+      }
+      else if (type === 'nukebBlast') { // 核能爆破子弹爆炸：黑黄冲击环+碎屑（半径300）
+        const r = (fx as any).r || 300;
+        this.bigFx.push({ x, y, life: 0.45, max: 0.45, ring: true, r, color: '255,193,7' });
+        this.burst(x, y, 0, 14, ['#ffc107', '#2a2a20', '#ff9800'], 320, 0.45);
       }
       else if (type === 'smokeblast') { // 烟雾弹爆炸：深灰烟团+黑黄碎屑（半径300）
         const r = (fx as any).r || 300;
@@ -282,6 +300,26 @@ export class Renderer {
     this.drawPlatforms(ctx);
 
     // 圣光降临光圈（究极太阳神Q）：半透明淡金色扩散环，碰敌人不消失，扩至最大半径后消散
+    // 【辐射】场（究极聚爆窝瓜Q核爆）：红黑半透明圆场，随存在时间越来越透明（alpha=t/dur）
+    for (const r of state.rad || []) {
+      const a = Math.max(0, Math.min(1, r.t / (r.dur || 8)));
+      const g = ctx.createRadialGradient(r.x, r.y, r.r * 0.1, r.x, r.y, r.r);
+      g.addColorStop(0, `rgba(120,10,10,${0.42 * a})`);
+      g.addColorStop(0.7, `rgba(80,8,8,${0.30 * a})`);
+      g.addColorStop(1, `rgba(30,4,4,0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      ctx.fill();
+      // 边缘细描边（红黑）
+      ctx.globalAlpha = 0.5 * a;
+      ctx.strokeStyle = 'rgba(160,30,20,1)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     for (const n of state.neb || []) {
       // 极寒星云（究极冰神西瓜Q）：青蓝云贴图，横向长300px，边缘呼吸脉动
       const nx = n.x, ny = n.y, life = n.life;
@@ -479,6 +517,15 @@ export class Renderer {
         ctx.strokeStyle = 'rgba(255,193,7,1)';
         ctx.lineWidth = 3;
         ctx.stroke();
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      if ((f as any).nuke && this.nukeImg) { // 核爆樱桃爆炸：蘑菇云贴图（原样保留红黑部分与文字），整体等比缩放到高500px，云底落在爆点上
+        const img = this.nukeImg;
+        const scale = 500 / img.height;
+        const nw = img.width * scale;
+        ctx.globalAlpha = Math.min(1, a * 1.6);
+        ctx.drawImage(img, f.x - nw / 2, f.y - 500, nw, 500);
         ctx.globalAlpha = 1;
         continue;
       }
@@ -744,7 +791,7 @@ export class Renderer {
         : bt === 2 ? BD.doomBig : bt === 3 ? BD.cherry : bt === 5 ? BD.cherryBig
         : bt === 6 ? BD.spruce : bt === 7 ? BD.star : bt === 9 ? BD.cattail
         : bt === 11 ? BD.olive : bt === 12 ? BD.oliveBig : bt === 13 ? BD.cabbage : bt === 15 ? BD.icegodmelon
-        : bt === 16 ? BD.squashhop : bt === 17 ? BD.smokebomb : BD.small;
+        : bt === 16 ? BD.squashhop : bt === 17 ? BD.smokebomb : bt === 18 ? 49 : BD.small;
       ctx.save();
       ctx.translate(x, y);
       if (bt === 6) {
@@ -753,8 +800,8 @@ export class Renderer {
       } else if (bt === 8 || bt === 14) {
         // 杨桃流星/太阳神流星：落地前持续旋转
         ctx.rotate(this.meteorSpin);
-      } else if (bt === 16 || bt === 17) {
-        // 小窝瓜/烟雾弹：持续自转
+      } else if (bt === 16 || bt === 17 || bt === 18) {
+        // 小窝瓜/烟雾弹/核能爆破子弹：持续自转
         ctx.rotate(this.meteorSpin);
       } else if (bt === 9) {
         // 魔法猫尾草尖刺：原图斜向右上约45°，顺时针转平后随弹道方向对齐；

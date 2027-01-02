@@ -292,6 +292,7 @@ function viewFromMatch(m: Match) {
     drones: (m.drones || []).map((d: any) => ({ x: d.x, y: d.y, ow: d.ow, f: d.dir || (m.players[d.ow] ? m.players[d.ow].facing : 1) })),
     neb: (m.nebulas || []).map((n: any) => ({ x: n.x, y: n.y, vx: n.vx, vy: n.vy, life: n.life, ow: n.ow })), // 极寒星云
     auras: (m.auras || []).map((a: any) => ({ x: a.x, y: a.y, r: a.r, ow: a.ow })), // 圣光降临光圈（淡金色扩散环）
+    rad: (m.radiations || []).map((r: any) => ({ x: Math.round(r.x), y: Math.round(r.y), t: Math.round(r.t * 20) / 20, dur: r.dur, r: r.r })), // 【辐射】场（红黑递减伤害场）
   };
 }
 
@@ -1333,9 +1334,10 @@ function bootOnce() {
       loadImage('/assets/ref/cattail-fly.png'), loadImage('/assets/fx/doom_blast.png'),
       loadImage('/assets/ref/crosshair.png'), loadImage('/assets/ref/accurate_heart.png'),
       loadImage('/assets/ref/sunbullet.png'), loadImage('/assets/ref/sunmeteor.png'),
-      loadImage('/assets/ref/squashhop.png'),
-    ]).then(([doom, doomBig, cherry, pea, spruce, star, meteor, dummy, iceBullet, nebula, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor, squashhop]) => {
-      Object.assign(assets, { doom, doomBig, cherry, pea, spruce, star, meteor, dummy, iceBullet, nebula, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor, squashhop });
+      loadImage('/assets/ref/squashhop.png'), loadImage('/assets/ref/nukeb.png'),
+      loadImage('/assets/fx/nukeblast.png'),
+    ]).then(([doom, doomBig, cherry, pea, spruce, star, meteor, dummy, iceBullet, nebula, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor, squashhop, nukeb, nukeblast]) => {
+      Object.assign(assets, { doom, doomBig, cherry, pea, spruce, star, meteor, dummy, iceBullet, nebula, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor, squashhop, nukeb, nukeblast });
       if (state.renderer) applyAssets(state.renderer);
       reapplyRoster();
     }).catch((e) => console.error('[boot] 资源加载失败', e)),
@@ -1367,6 +1369,8 @@ function applyAssets(r: Renderer) {
   if (assets.sunBullet) r.setBulletImage(assets.sunBullet, 13);
   if (assets.iceBullet) r.setBulletImage(assets.iceBullet, 15); // 究极冰神西瓜冰瓜弹
   if (assets.squashhop) { r.setBulletImage(assets.squashhop, 16); r.setBulletImage(assets.squashhop, 17); } // 究极聚爆窝瓜：小窝瓜(16)/烟雾弹(17)
+  if (assets.nukeb) r.setBulletImage(assets.nukeb, 18); // 核能爆破子弹（核爆樱桃爆炸环形弹）
+  if (assets.nukeblast) r.setNukeImage(assets.nukeblast); // 核爆樱桃爆炸蘑菇云贴图
   if (assets.nebula) r.nebulaImg = assets.nebula; // 究极冰神西瓜Q极寒星云（青蓝云贴图）
   if (assets.sunMeteor) r.setBulletImage(assets.sunMeteor, 14);
   if (assets.drone) r.droneImg = assets.drone;

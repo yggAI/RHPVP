@@ -203,24 +203,23 @@ export const constants = {
       ult: { kind: 'nebula', cooldown: 16, startCd: 16, dur: 8, spawnUp: 300, width: 300, speedMul: 1, hoverUp: 300, spawnEvery: 4 / 60, /* 每4帧生成1发 */ spawnHalf: 150, sizeMin: 0.5, sizeMax: 1.5 },
     },
     squashblast: {
-      // 究极聚爆窝瓜：普攻=聚爆猛砸（瞬移至下方最近地面+以自身为中心的等腰梯形范围伤害）
-      // 二段跳；E=聚爆冲刺（向鼠标快速位移≤500px+进入【高压聚爆】）；
-      // 高压聚爆期间普攻替换为【荒芜俯冲】（更大梯形范围4500伤害+进入【烟雾弥漫】）；
-      // Q=聚爆狂澜（瞬移+超大梯形范围伤害+左右各释放小窝瓜）；
-      // 烟雾弥漫期间Q替换为【黑暗降临】（瞬移+梯形伤害+抛出6枚烟雾弹）
-      type: 'slam', dmg: 1500, cooldown: 2, speedMul: 1, life: 0,
+      // 究极聚爆窝瓜：普攻=聚爆猛砸（瞬移至最近敌人高度+等腰梯形范围伤害）；二段跳；
+      // E=聚爆冲刺（向鼠标快速位移≤500px+获得1层【高压聚爆】充能）；
+      // 充能>0时普攻替换为【荒芜俯冲】（消耗1层，更大伤害的梯形范围攻击）；
+      // Q=聚爆狂澜（瞬移至最近敌人高度+超大梯形范围伤害+【核爆樱桃爆炸】）：
+      //   半径600内3600伤害+半径400红黑【辐射】场（持续8秒，每帧对碰到敌人造成(8-存在秒数)*2伤害）
+      //   +向自身周围一圈射出36枚核能爆破子弹（150%弹速、200%弹体、正常飞行，碰敌人或地面爆炸：半径300、450伤害）
+      type: 'slam', dmg: 1000, cooldown: 1.5, speedMul: 1, life: 0,
       slam: true, doubleJump: true,
       ai: { prefDist: 250, prefRange: 120 },
-      // E聚爆冲刺：冷却5秒，向鼠标快速位移≤500px，进入【高压聚爆】（≤5秒）
-      ability: { kind: 'burstdash', cooldown: 5, startCd: 0, dashLen: 500, pressureDur: 5 },
-      // Q聚爆狂澜：冷却15秒，瞬移+超大梯形（1500/300/300）1000伤害+左右各一个小窝瓜（6跳，每跳150px，半径100爆炸150伤害）
-      ult: { kind: 'squashquake', cooldown: 15, startCd: 15, trapBottom: 1500, trapTop: 300, trapH: 300, trapDmg: 1000, squashJumps: 6, squashStep: 150, squashBlastR: 100, squashBlastDmg: 150 },
-      // 【荒芜俯冲】（高压聚爆期间普攻替换）：梯形（750/150/150）4500伤害，随后进入【烟雾弥漫】5秒
-      pressureSlam: { trapBottom: 750, trapTop: 150, trapH: 150, trapDmg: 4500, smokeDur: 5 },
-      // 【黑暗降临】（烟雾弥漫期间Q替换）：瞬移+梯形（750/150/150）1500伤害+6枚烟雾弹（15/45/75°左右上抛，碰敌人或地面爆炸，半径300、450伤害）
-      darkDescent: { trapBottom: 750, trapTop: 150, trapH: 150, trapDmg: 1500, smokeCount: 6, smokeBlastR: 300, smokeBlastDmg: 450 },
-      // 普攻【聚爆猛砸】：梯形（500/75/150）1500伤害
-      slamTrap: { trapBottom: 500, trapTop: 75, trapH: 150, trapDmg: 1500 },
+      // E聚爆冲刺：冷却5秒（开局即进入5秒冷却），向鼠标快速位移≤500px，获得1层【高压聚爆】充能
+      ability: { kind: 'burstdash', cooldown: 5, startCd: 5, dashLen: 500, charge: 1 },
+      // Q聚爆狂澜：冷却15秒（开局即进入15秒冷却），瞬移至最近敌人高度+超大梯形（1500/300/300）5000伤害+核爆樱桃爆炸
+      ult: { kind: 'squashquake', cooldown: 15, startCd: 15, trapBottom: 1500, trapTop: 300, trapH: 300, trapDmg: 5000, nuke: { r: 600, dmg: 3600, radR: 400, radDur: 8, radDmgMul: 2, bullets: 36, bSpeedMul: 1.5, bSizeMul: 2, blastR: 300, blastDmg: 450 } },
+      // 【荒芜俯冲】（高压聚爆充能>0时普攻替换）：消耗1层充能，瞬移至最近敌人高度+梯形（500/75/150）3000伤害
+      pressureSlam: { trapBottom: 500, trapTop: 75, trapH: 150, trapDmg: 3000 },
+      // 普攻【聚爆猛砸】：梯形（500/75/150）1000伤害
+      slamTrap: { trapBottom: 500, trapTop: 75, trapH: 150, trapDmg: 1000 },
     },
   },
 

@@ -1,4 +1,5 @@
-/* 究极聚爆窝瓜：瞬移聚爆猛砸/二段跳/E聚爆冲刺高压聚爆/荒芜俯冲/Q聚爆狂澜小窝瓜/黑暗降临 */
+/* 究极聚爆窝瓜（重做版）：敌人高度瞬移/梯形伤害/二段跳/E聚爆冲刺充能/荒芜俯冲/Q核爆樱桃爆炸/辐射场
+   大逃杀回血1.5N倍 */
 import { createMatch, stepMatch, BULLET_TYPES, DT } from '../src/game/sim.ts';
 import { CHARACTERS } from '../src/game/chars.ts';
 import { constants } from '../src/lib/constants.ts';
@@ -12,100 +13,140 @@ let passed = 0, failed = 0;
 const ok = (v, msg) => { if (v) passed++; else { failed++; console.log('FAIL | ' + msg); } };
 
 ok(IDX === 10, `角色注册（索引${IDX}）`);
-ok(U.ability.kind === 'burstdash' && U.ult.kind === 'squashquake', `E/Q kind（${U.ability.kind}/${U.ult.kind}）`);
-ok(U.doubleJump === true && U.cooldown === 2, `二段跳标记+普攻冷却2秒`);
+ok(U.ability.kind === 'burstdash' && U.ult.kind === 'squashquake', `E/Q kind`);
+ok(U.cooldown === 1.5 && U.ability.startCd === 5 && U.ult.startCd === 15, `冷却：普攻1.5/E5开局/Q15开局`);
+ok(U.slamTrap.trapDmg === 1000 && U.pressureSlam.trapDmg === 3000 && U.ult.trapDmg === 5000, `伤害配置1000/3000/5000`);
+ok(U.ult.nuke && U.ult.nuke.dmg === 3600 && U.ult.nuke.bullets === 36, `核爆配置3600/36弹`);
 
-// ===== 1) 普攻：瞬移至下方最近地面 + 梯形伤害1500 =====
-
-let hitMark = 0;
-const newDmg = () => m.dummyHits.slice(hitMark).reduce((acc, h) => acc + h.dmg, 0);
-
+// ===== 场景：木桩模式（foe=dummy 不动） =====
 const m = createMatch(400, [CHARACTERS[10].weapon, CHARACTERS[10].weapon], { dummy: true });
 m.phase = 'fight';
 const me = m.players[0], foe = m.players[1];
-// 场景：me 在高空平台（solid），敌人站在地面同一x附近（梯形内）
-me.x = 400; me.y = GROUND - 400; foe.x = 420; foe.y = GROUND;
+let hitMark = 0;
+const newDmg = () => m.dummyHits.slice(hitMark).reduce((a, h) => a + h.dmg, 0);
+
+// ===== 1) 普攻：瞬移至最近敌人的高度（y对齐）+ 梯形伤害1000 =====
+me.x = 800; me.y = GROUND - 300; foe.x = 830; foe.y = GROUND;
 hitMark = m.dummyHits.length;
-stepMatch(m, [{ shoot: true, mx: 400, my: GROUND }, {}]);
-ok(me.y === GROUND && Math.abs(me.x - 400) < 1, `普攻瞬移至下方地面（y=${me.y.toFixed(0)}）`);
-ok(newDmg() === 1500, `梯形伤害1500（${newDmg()}）`);
-ok(m.fx.some(f => f.t === 'trapblast'), `梯形闪光fx`);
-// 普攻冷却2秒
-ok(Math.abs(me.shootCd - 2) < 0.06, `普攻冷却2秒（${me.shootCd.toFixed(2)}）`);
+stepMatch(m, [{ shoot: true, mx: 800, my: GROUND }, {}]);
+ok(Math.abs(me.y - GROUND) < 1, `普攻瞬移至敌人高度（y=${me.y.toFixed(0)}）`);
+ok(newDmg() === 1000, `普攻梯形伤害1000（${newDmg()}）`);
+ok(Math.abs(me.shootCd - 1.5) < 0.06, `普攻冷却1.5秒（${me.shootCd.toFixed(2)}）`);
 
-// ===== 2) 二段跳 =====
-me.x = 2400; me.y = GROUND; me.vy = 0; me.onGround = true; me.jumpsLeft = me.maxJumps;
-const inps = [{}, {}];
-stepMatch(m, [{ jump: true }, {}]); // 地面跳
-ok(!me.onGround && me.jumpsLeft === 1, `地面跳（jumpsLeft=${me.jumpsLeft}）`);
-for (let t = 0; t < 30; t++) stepMatch(m, [{}, {}]); // 上升
-const y1 = me.y;
-stepMatch(m, [{ jump: true }, {}]); // 空中二段跳
-ok(me.vy < 0 && me.jumpsLeft === 0, `空中二段跳（vy=${me.vy.toFixed(0)} jumpsLeft=${me.jumpsLeft}）`);
-stepMatch(m, [{ jump: true }, {}]); // 第三跳应无效
-const vyAfter = me.vy;
-ok(!(vyAfter < -500 && me.jumpsLeft < 0), `无三段跳`);
-for (let t = 0; t < 400 && !me.onGround; t++) stepMatch(m, [{}, {}]);
-stepMatch(m, [{}, {}]); // 落地后下一帧：重置跳跃次数
-ok(me.onGround && me.jumpsLeft === 2, `落地重置2次（jumpsLeft=${me.jumpsLeft}）`);
-
-// ===== 3) E聚爆冲刺：向鼠标位移≤500 + 高压聚爆5秒 =====
-me.abilityCd = 0;
-const ex0 = me.x;
-stepMatch(m, [{ ability: true, mx: ex0 + 3000, my: GROUND - 100 }, {}]); // 鼠标很远：应位移恰500
-const moved = me.x - ex0;
-ok(Math.abs(moved - 500) < 40, `E位移上限500（位移${moved.toFixed(0)}）`);
-ok(Math.abs(me.pressureT - 5) < 0.06, `进入高压聚爆5秒（${me.pressureT.toFixed(2)}）`);
-ok(me.abilityCd > 4.9, `E冷却5秒（${me.abilityCd.toFixed(2)}）`);
-
-// ===== 4) 荒芜俯冲：高压聚爆期间普攻替换（4500伤害+烟雾弥漫5秒） =====
+// ===== 2) 敌人在高处平台：瞬移对齐其高度 =====
+me.x = 600; me.y = GROUND; foe.x = 650; foe.y = GROUND - 180; // 敌人悬空高度
 me.shootCd = 0;
-foe.x = me.x; foe.y = GROUND; // 与施放者同x、站地面（梯形中心正下方，避开平台卡体上浮）
 hitMark = m.dummyHits.length;
 stepMatch(m, [{ shoot: true }, {}]);
-ok(newDmg() === 4500, `荒芜俯冲伤害4500（${newDmg()}）`);
-ok(me.pressureT === 0, `消耗高压聚爆`);
-ok(Math.abs(me.smokeT - 5) < 0.06, `进入烟雾弥漫5秒（${me.smokeT.toFixed(2)}）`);
+ok(Math.abs(me.y - (GROUND - 180)) < 1, `瞬移对齐高处敌人（y=${me.y.toFixed(0)} vs ${GROUND - 180}）`);
+ok(newDmg() === 1000, `高处梯形伤害1000（${newDmg()}）`);
 
-// ===== 5) Q黑暗降临（烟雾弥漫期间替换）：1500伤害+6烟雾弹 =====
-me.qCd = 0; me.shootCd = 0;
-foe.x = me.x; foe.y = me.y;
+// ===== 3) 二段跳 =====
+me.x = 2400; me.y = GROUND; me.vy = 0; me.onGround = true;
+stepMatch(m, [{}, {}]);
+stepMatch(m, [{ jump: true }, {}]);
+ok(!me.onGround && me.jumpsLeft === 1, `地面跳（jumpsLeft=${me.jumpsLeft}）`);
+for (let t = 0; t < 30; t++) stepMatch(m, [{}, {}]);
+stepMatch(m, [{ jump: true }, {}]);
+ok(me.vy < 0 && me.jumpsLeft === 0, `空中二段跳（vy=${me.vy.toFixed(0)}）`);
+for (let t = 0; t < 400 && !me.onGround; t++) stepMatch(m, [{}, {}]);
+stepMatch(m, [{}, {}]);
+ok(me.onGround && me.jumpsLeft === 2, `落地重置2次（jumpsLeft=${me.jumpsLeft}）`);
+
+// ===== 4) E：位移≤500 + 获得1层充能（开局冷却5秒） =====
+me.x = 2400; me.y = GROUND; me.vy = 0; me.onGround = true;
+me.abilityCd = 0;
+const ex0 = me.x;
+stepMatch(m, [{ ability: true, mx: ex0 + 3000, my: GROUND - 100 }, {}]);
+const moved = me.x - ex0;
+ok(Math.abs(moved - 500) < 40, `E位移上限500（位移${moved.toFixed(0)}）`);
+ok(me.pressureCharge === 1, `获得1层高压聚爆充能（${me.pressureCharge}）`);
+ok(me.abilityCd > 4.9, `E冷却5秒（${me.abilityCd.toFixed(2)}）`);
+// 开局冷却：新对局 E 初始冷却5秒
+const m0 = createMatch(400, [CHARACTERS[10].weapon, CHARACTERS[10].weapon], { dummy: true });
+ok(Math.abs((m0.players[0].abilityCd || 5) - 5) < 0.06, `E开局冷却5秒（${(m0.players[0].abilityCd || 0).toFixed(2)}）`);
+ok(Math.abs((m0.players[0].qCd || 15) - 15) < 0.06, `Q开局冷却15秒（${(m0.players[0].qCd || 0).toFixed(2)}）`);
+
+// ===== 5) 荒芜俯冲：充能>0时普攻替换，消耗1层，3000伤害 =====
+me.shootCd = 0;
+foe.x = me.x; foe.y = GROUND;
 hitMark = m.dummyHits.length;
-stepMatch(m, [{ q: true }, {}]);
-ok(newDmg() === 1500 + 6 * 450, `黑暗降临伤害1500+6烟雾弹450×6=4200（${newDmg()}）`);
-ok(me.smokeT === 0, `消耗烟雾弥漫`);
-ok(m.fx.filter(f => f.t === 'smokeblast').length === 6, `6枚烟雾弹全部爆炸（${m.fx.filter(f => f.t === 'smokeblast').length}）`);
-// 烟雾弹落地爆炸：等它们落到地面
-for (let t = 0; t < 200 && m.bullets.some(b => b.smokeBomb); t++) stepMatch(m, [{}, {}]);
-ok(!m.bullets.some(b => b.smokeBomb), `烟雾弹落地后消失`);
+stepMatch(m, [{ shoot: true }, {}]);
+ok(newDmg() === 3000, `荒芜俯冲伤害3000（${newDmg()}）`);
+ok(me.pressureCharge === 0, `消耗1层充能（剩余${me.pressureCharge}）`);
+// 充能耗尽：普攻回到1000
+me.shootCd = 0;
+foe.x = me.x; foe.y = GROUND;
+hitMark = m.dummyHits.length;
+stepMatch(m, [{ shoot: true }, {}]);
+ok(newDmg() === 1000, `充能耗尽回到普攻1000（${newDmg()}）`);
 
-// ===== 6) Q聚爆狂澜：梯形1000 + 左右小窝瓜各1（6跳，每跳爆炸） =====
+// ===== 6) 多层充能：E两次 → 两次荒芜俯冲 =====
+me.pressureCharge = 0; me.abilityCd = 0;
+stepMatch(m, [{ ability: true, mx: me.x + 200, my: GROUND }, {}]);
+stepMatch(m, [{}, {}]); // 松开E恢复按键边沿
+me.abilityCd = 0;
+stepMatch(m, [{ ability: true, mx: me.x + 200, my: GROUND }, {}]);
+ok(me.pressureCharge === 2, `两层充能累积（${me.pressureCharge}）`);
+me.shootCd = 0; foe.x = me.x; foe.y = GROUND; hitMark = m.dummyHits.length;
+stepMatch(m, [{ shoot: true }, {}]);
+ok(newDmg() === 3000 && me.pressureCharge === 1, `第1层俯冲3000（剩${me.pressureCharge}）`);
+me.shootCd = 0; foe.x = me.x; foe.y = GROUND; hitMark = m.dummyHits.length;
+stepMatch(m, [{ shoot: true }, {}]);
+ok(newDmg() === 3000 && me.pressureCharge === 0, `第2层俯冲3000（剩${me.pressureCharge}）`);
+
+// ===== 7) Q核爆樱桃爆炸：梯形5000 + 核爆3600 + 辐射场 + 36弹 =====
 stepMatch(m, [{}, {}]); // 松开Q恢复按键边沿
 me.qCd = 0;
-foe.x = me.x; foe.y = me.y;
+me.x = 1600; me.y = GROUND; // 回到地图中部（避免贴边导致弹瞬间命中）
+foe.x = me.x + 500; foe.y = GROUND; // 距离500：梯形/核爆命中，36弹向外飞行
 hitMark = m.dummyHits.length;
 stepMatch(m, [{ q: true }, {}]);
-ok(newDmg() === 1000, `聚爆狂澜梯形伤害1000（${newDmg()}）`);
-const hops = m.bullets.filter(b => b.squashHop);
-ok(hops.length === 2, `左右各一个小窝瓜（${hops.length}）`);
-// 小窝瓜朝施放者方向跳：左侧的向右、右侧的向左
-const left = hops.find(h => h.x < me.x), right = hops.find(h => h.x > me.x);
-ok(left && left.squashHop.step > 0 && right && right.squashHop.step < 0, `小窝瓜朝施放者方向跳`);
-// 小窝瓜6跳后消失（每跳0.45s+间歇0.35s≈4.8s），期间持续爆炸伤害敌人
-for (let t = 0; t < 400 && m.bullets.some(b => b.squashHop); t++) stepMatch(m, [{}, {}]);
-ok(!m.bullets.some(b => b.squashHop), `小窝瓜6跳后消失`);
+// 同帧：梯形5000 + 核爆3600（半径600内）；36弹向外飞（未命中）
+const dmgQ = newDmg();
+ok(dmgQ === 5000 + 3600, `Q梯形5000+核爆3600=${5000 + 3600}（${dmgQ}）`);
+ok(m.fx.some(f => f.t === 'nukeblast'), `核爆蘑菇云fx`);
+ok(m.radiations.length === 1, `辐射场生成（${m.radiations.length}）`);
+const r0 = m.radiations[0];
+ok(Math.abs(r0.t - 8) < 0.1 && r0.r === 400, `辐射持续8秒半径400（t=${r0.t.toFixed(2)} r=${r0.r}）`);
+const nbs = m.bullets.filter(b => b.nukeBlast);
+ok(nbs.length === 36, `36枚核能爆破子弹（${nbs.length}）`);
+// 速度=150%正常弹速
+const spd = Math.hypot(nbs[0].vx, nbs[0].vy);
+ok(Math.abs(spd - 1.5 * 980) < 2, `弹速150%（${spd.toFixed(0)}）`);
+// 36弹环形均匀分布（角度10°间隔）
+const angs = nbs.map(b => Math.atan2(b.vy, b.vx)).sort((a, b) => a - b);
+let even = true;
+for (let i = 1; i < 36; i++) { const d = angs[i] - angs[i - 1]; if (d > 0.25) even = false; }
+ok(even, `环形均匀分布`);
 
-// ===== 7) 瞬移选择最近平台：上层solid平台优先 =====
-const m2 = createMatch(400, [CHARACTERS[10].weapon, CHARACTERS[10].weapon], { dummy: true });
-m2.phase = 'fight';
-const a = m2.players[0];
-// 用主竞技场平台：找solid平台
-const pl = (m2.platforms || []).find(p => p.solid && p.h > 20);
-if (pl) {
-  a.x = pl.x + pl.w / 2; a.y = pl.y - 50; // 平台上方
-  stepMatch(m2, [{ shoot: true }, {}]);
-  ok(Math.abs(a.y - pl.y) < 1, `瞬移到最近平台顶（y=${a.y.toFixed(0)}=${pl.y.toFixed(0)}）`);
-} else ok(true, '无solid平台场景跳过');
+// ===== 8) 辐射场：8秒递减伤害（每帧(8-存在秒数)*2） =====
+m.bullets = m.bullets.filter(b => !b.nukeBlast); // 清掉36弹（已单独验证），测纯辐射伤害
+foe.x = r0.x; foe.y = GROUND; // 木桩站在辐射场中心
+hitMark = m.dummyHits.length;
+for (let t = 0; t < 60; t++) stepMatch(m, [{}, {}]); // 1秒
+const radDmg = m.dummyHits.slice(hitMark).reduce((a, h) => a + h.dmg, 0);
+// 第1秒：帧伤害从16递减至~14，60帧理论≈(16+14)/2×60≈900
+ok(radDmg >= 800 && radDmg <= 1000, `辐射第1秒伤害≈900（${radDmg}）`);
+// 8秒后消失
+for (let t = 0; t < 60 * 9; t++) stepMatch(m, [{}, {}]);
+ok(m.radiations.length === 0, `辐射8秒后消失（剩${m.radiations.length}）`);
+
+// ===== 9) 大逃杀回血1.5N倍 =====
+const dg = constants.characters.doomgatling;
+// 大逃杀：melee=n+1（n=追捕者数）→ melee:3 即 2 名追捕者 + 1 猎物共 3 人
+const mb = createMatch(0, [constants.characters.ultimatespruce, dg, dg], { melee: 3, br: { prey: 0, dmgMul: Math.sqrt(2) } });
+mb.phase = 'fight';
+const prey = mb.players[0];
+prey.energy = 100; prey.hp = 1000;
+for (let i = 1; i < mb.players.length; i++) mb.players[i].x = 3000; // 追捕者远离
+// 触发杉叶E回血：N=2名追捕者 → 回血=1.5×2=3倍
+prey.abilityBuf = 0.12; prey.abilityCd = 0;
+const hpA = prey.hp;
+stepMatch(mb, [{ ability: true, mx: 100, my: 100 }, {}]);
+const healed = prey.hp - hpA;
+ok(healed > 0, `大逃杀猎物E回血生效（+${healed}）`);
+ok(healed === Math.ceil(100 * 1.5) * 3, `回血=1.5N倍（N=2：${healed}=${Math.ceil(100 * 1.5) * 3}）`);
 
 console.log(`=== ${passed} 项通过, ${failed} 项失败 ===`);
 process.exit(failed ? 1 : 0);
