@@ -25,7 +25,7 @@ export const constants = {
     ringRadius: 34.75,          // 植物光环半径（与 sprite TARGET_MAX/2 + RING_PAD 一致）
     bulletSpeed: 980,           // 标准弹速
     bulletLife: 1.25,           // 标准弹道寿命（秒）
-    bulletTypes: ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor', 'cattail', 'cactus', 'olive', 'oliveBig', 'cabbage', 'sunmeteor', 'icegodmelon', 'smokebomb', 'squashhop'],
+    bulletTypes: ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor', 'cattail', 'cactus', 'olive', 'oliveBig', 'cabbage', 'sunmeteor', 'icegodmelon', 'smokebomb', 'squashhop', 'nukeb'],
     iceMelon: {
       blastR: 75, blastDmg: 300, fzAdd: 20, // 冰瓜弹消失爆炸：75px内300伤害+20冻结值
       spreadAdd: 1.5,                       // 【扩散超时空值】：范围内有超时空值>0的敌人→范围内所有敌人+1.5
@@ -214,8 +214,8 @@ export const constants = {
       ai: { prefDist: 0, prefRange: 120 }, // CPU合适距离：贴身（0像素）
       // E聚爆冲刺：冷却3秒（开局即进入3秒冷却），向鼠标快速位移≤500px，获得1层【高压聚爆】充能
       ability: { kind: 'burstdash', cooldown: 3, startCd: 3, dashLen: 500, charge: 1 },
-      // Q聚爆狂澜：冷却12秒（开局即进入12秒冷却，仅敌人上方可释放），瞬移至最近敌人高度+超大梯形（1500/300/300）1800伤害+核爆樱桃爆炸
-      ult: { kind: 'squashquake', cooldown: 12, startCd: 12, trapBottom: 1500, trapTop: 300, trapH: 300, trapDmg: 1800, nuke: { r: 600, dmg: 3600, radR: 500, radDur: 5, radDmgMul: 1, bullets: 36, bSpeedMul: 1.5, bSizeMul: 2, blastR: 150, blastDmg: 300 } },
+      // Q聚爆狂澜：冷却10秒（开局即进入10秒冷却，仅敌人上方可释放），瞬移至最近敌人高度+超大梯形（1500/300/300）1800伤害+核爆樱桃爆炸
+      ult: { kind: 'squashquake', cooldown: 10, startCd: 10, trapBottom: 1500, trapTop: 300, trapH: 300, trapDmg: 1800, nuke: { r: 600, dmg: 3600, radR: 500, radDur: 5, radDmgMul: 1, bullets: 36, bSpeedMul: 1.5, bSizeMul: 2, blastR: 150, blastDmg: 300 } },
       // 【荒芜俯冲】（高压聚爆充能>0时普攻替换）：消耗1层充能，瞬移至最近敌人高度+梯形（500/75/150）1800伤害
       pressureSlam: { trapBottom: 500, trapTop: 75, trapH: 150, trapDmg: 1800 },
       // 普攻【聚爆猛砸】：仅敌人上方可释放，梯形（500/75/150）300伤害

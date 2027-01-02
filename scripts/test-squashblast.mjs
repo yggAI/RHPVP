@@ -14,7 +14,7 @@ const ok = (v, msg) => { if (v) passed++; else { failed++; console.log('FAIL | '
 
 ok(IDX === 10, `角色注册（索引${IDX}）`);
 ok(U.ability.kind === 'burstdash' && U.ult.kind === 'squashquake', `E/Q kind`);
-ok(U.cooldown === 1 && U.ability.cooldown === 3 && U.ability.startCd === 3 && U.ult.cooldown === 12 && U.ult.startCd === 12, `冷却：普攻1/E3开局/Q12开局`);
+ok(U.cooldown === 1 && U.ability.cooldown === 3 && U.ability.startCd === 3 && U.ult.cooldown === 10 && U.ult.startCd === 10, `冷却：普攻1/E3开局/Q10开局`);
 ok(U.slamTrap.trapDmg === 300 && U.pressureSlam.trapDmg === 1800 && U.ult.trapDmg === 1800, `伤害配置300/1800/1800`);
 ok(U.ult.nuke && U.ult.nuke.dmg === 3600 && U.ult.nuke.bullets === 36 && U.ult.nuke.radR === 500 && U.ult.nuke.radDur === 5 && U.ult.nuke.radDmgMul === 1 && U.ult.nuke.blastR === 150 && U.ult.nuke.blastDmg === 300, `核爆配置3600/36弹/辐射500·5秒·(5-存在秒数)/弹爆150·300`);
 
@@ -80,7 +80,7 @@ ok(me.abilityCd > 2.9, `E冷却3秒（${me.abilityCd.toFixed(2)}）`);
 // 开局冷却：新对局 E 初始冷却5秒
 const m0 = createMatch(400, [CHARACTERS[10].weapon, CHARACTERS[10].weapon], { dummy: true });
 ok(Math.abs((m0.players[0].abilityCd || 3) - 3) < 0.06, `E开局冷却3秒（${(m0.players[0].abilityCd || 0).toFixed(2)}）`);
-ok(Math.abs((m0.players[0].qCd || 12) - 12) < 0.06, `Q开局冷却12秒（${(m0.players[0].qCd || 0).toFixed(2)}）`);
+ok(Math.abs((m0.players[0].qCd || 10) - 10) < 0.06, `Q开局冷却10秒（${(m0.players[0].qCd || 0).toFixed(2)}）`);
 
 // ===== 5) 荒芜俯冲：充能>0时普攻替换，消耗1层，1800伤害（需自身在敌人上方） =====
 me.shootCd = 0;
@@ -128,6 +128,8 @@ const r0 = m.radiations[0];
 ok(Math.abs(r0.t - 5) < 0.1 && r0.r === 500, `辐射持续5秒半径500（t=${r0.t.toFixed(2)} r=${r0.r}）`);
 const nbs = m.bullets.filter(b => b.nukeBlast);
 ok(nbs.length === 36, `36枚核能爆破子弹（${nbs.length}）`);
+const btNuke = BULLET_TYPES.indexOf('nukeb');
+ok(btNuke === 18 && nbs.every(b => b.bt === 18), `子弹贴图类型bt18=nukeb（bt=${nbs[0].bt}）`);
 // 速度=150%正常弹速
 const spd = Math.hypot(nbs[0].vx, nbs[0].vy);
 ok(Math.abs(spd - 1.5 * 980) < 2, `弹速150%（${spd.toFixed(0)}）`);
