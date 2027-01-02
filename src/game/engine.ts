@@ -564,9 +564,9 @@ function update(dt: number, now: number) {
     while (state.acc >= DT && steps < 15) {
       stepMatch(m, [input.get(), state.remoteInput]);
       if (m.fx.length) {
-        state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0]));
+        state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0, f]));
         // 本地渲染之外累积特效，随下一次快照发给房客
-        for (const f of m.fx) state.fxAccum.push([f.t, Math.round(f.x), Math.round(f.y), f.dir || 0]);
+        for (const f of m.fx) state.fxAccum.push([f.t, Math.round(f.x), Math.round(f.y), f.dir || 0, f] as any);
       }
       state.acc -= DT;
       steps++;
@@ -614,7 +614,7 @@ function update(dt: number, now: number) {
     let steps = 0;
     while (state.acc >= DT && steps < 15) {
       stepMatch(m, [inp, in2]);
-      if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0]));
+      if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0, f]));
       state.acc -= DT;
       steps++;
       handlePhaseChange();
@@ -625,7 +625,7 @@ function update(dt: number, now: number) {
     let steps = 0;
     while (state.acc >= DT && steps < 15) {
       stepMatch(m, [input.get(), aiInput(m, m.players[1])]);
-      if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0]));
+      if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0, f]));
       state.acc -= DT;
       steps++;
       handlePhaseChange();
@@ -645,7 +645,7 @@ function update(dt: number, now: number) {
     let steps = 0;
     while (state.acc >= DT && steps < 15) {
       stepMatch(m, [aiInput(m, m.players[0]), aiInput(m, m.players[1])]);
-      if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0]));
+      if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0, f]));
       state.acc -= DT;
       steps++;
       handlePhaseChange();
@@ -664,7 +664,7 @@ function update(dt: number, now: number) {
       let steps = 0;
       while (state.acc >= DT && steps < 15) {
         stepMatch(m, [inpP, ...rest]);
-        if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0]));
+        if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0, f]));
         state.acc -= DT;
         steps++;
         handlePhaseChange();
@@ -704,7 +704,7 @@ function update(dt: number, now: number) {
     let steps = 0;
     while (state.acc >= DT && steps < 15) {
       stepMatch(m, m.players.map((p) => aiInput(m, p)));
-      if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0]));
+      if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0, f]));
       state.acc -= DT;
       steps++;
       handlePhaseChange();
@@ -1333,8 +1333,9 @@ function bootOnce() {
       loadImage('/assets/ref/cattail-fly.png'), loadImage('/assets/fx/doom_blast.png'),
       loadImage('/assets/ref/crosshair.png'), loadImage('/assets/ref/accurate_heart.png'),
       loadImage('/assets/ref/sunbullet.png'), loadImage('/assets/ref/sunmeteor.png'),
-    ]).then(([doom, doomBig, cherry, pea, spruce, star, meteor, dummy, iceBullet, nebula, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor]) => {
-      Object.assign(assets, { doom, doomBig, cherry, pea, spruce, star, meteor, dummy, iceBullet, nebula, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor });
+      loadImage('/assets/ref/squashhop.png'),
+    ]).then(([doom, doomBig, cherry, pea, spruce, star, meteor, dummy, iceBullet, nebula, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor, squashhop]) => {
+      Object.assign(assets, { doom, doomBig, cherry, pea, spruce, star, meteor, dummy, iceBullet, nebula, catBullet, cactusb, olive, oliveBig, drone, doomBlast, lock, heart, sunBullet, sunMeteor, squashhop });
       if (state.renderer) applyAssets(state.renderer);
       reapplyRoster();
     }).catch((e) => console.error('[boot] 资源加载失败', e)),
@@ -1365,6 +1366,7 @@ function applyAssets(r: Renderer) {
   if (assets.oliveBig) r.setBulletImage(assets.oliveBig, 12);
   if (assets.sunBullet) r.setBulletImage(assets.sunBullet, 13);
   if (assets.iceBullet) r.setBulletImage(assets.iceBullet, 15); // 究极冰神西瓜冰瓜弹
+  if (assets.squashhop) { r.setBulletImage(assets.squashhop, 16); r.setBulletImage(assets.squashhop, 17); } // 究极聚爆窝瓜：小窝瓜(16)/烟雾弹(17)
   if (assets.nebula) r.nebulaImg = assets.nebula; // 究极冰神西瓜Q极寒星云（青蓝云贴图）
   if (assets.sunMeteor) r.setBulletImage(assets.sunMeteor, 14);
   if (assets.drone) r.droneImg = assets.drone;

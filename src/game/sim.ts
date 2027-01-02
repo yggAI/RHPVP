@@ -507,6 +507,20 @@ function spawnSunMeteor(m: Match, p: Player, tx: number, ty: number, cfg: any) {
 
 /** 单发出膛：自植物光环圆心射向鼠标指针（isFin 为末发；大毁灭连射时该发为大毁灭弹） */
 function fireShot(m: Match, p: Player, w: WeaponDef, isFin: boolean, inp: InputState) {
+  // 究极聚爆窝瓜【聚爆猛砸】：不生成弹——瞬移至下方最近地面+以自身为中心等腰梯形范围伤害；
+  // 【高压聚爆】期间替换为【荒芜俯冲】（更大范围4500伤害，消耗高压聚爆并进入【烟雾弥漫】）
+  if (w.slam) {
+    p.kick = 1;
+    const pressure = (p.pressureT || 0) > 0;
+    const cfg = pressure ? (w.pressureSlam || w.slamTrap) : w.slamTrap;
+    teleportDown(m, p);
+    trapezoidDamage(m, p.x, p.y, cfg.trapBottom, cfg.trapTop, cfg.trapH, cfg.trapDmg, p.i);
+    if (pressure) {
+      p.pressureT = 0; // 消耗【高压聚爆】
+      p.smokeT = w.pressureSlam.smokeDur; // 进入【烟雾弥漫】
+    }
+    return;
+  }
   p.kick = 1;
   // 每4次普攻的第4次：第4发改为大毁灭子弹（伤害1800，体积为普通子弹200%），该发出膛后4.5秒不能普攻
   const fin = isFin && p.burstBig ? { dmg: w.bigDmg || CH.doomgatling.bigDmg, bt: w.bigBt, r: w.bigR || CH.doomgatling.bigR } : null;
@@ -665,13 +679,24 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
     m.fx.push({ t: 'stburst', x: p.x, y: p.y - 31.5, dir: 0 });
     p.stv = 0;
     p.stLockT = stvAt / G.spaceTime.lockPerStv;
+    p.stvImmuneT = p.stLockT + 3; // 【传送】锁定期+结束后3秒：不叠加超时空值
     p.teleThreshold = (p.teleThreshold || G.spaceTime.burstAt) + G.spaceTime.thresholdStep;
   }
+  p.stvImmuneT = Math.max(0, (p.stvImmuneT || 0) - DT);
+  p.pressureT = Math.max(0, (p.pressureT || 0) - DT); // 【高压聚爆】倒计时（≤5秒）
+  p.smokeT = Math.max(0, (p.smokeT || 0) - DT); // 【烟雾弥漫】倒计时（5秒）
   p.stLockT = Math.max(0, (p.stLockT || 0) - DT);
   const stLock = (p.stLockT || 0) > 0; // 【超时空锁定】：不能AEQ移动和闪避
   // 【超时空值】>0：身上持续向外放出淡白色半透明粒子
   if ((p.stv || 0) > 0 && m.phase === 'fight') {
     m.fx.push({ t: 'stpart', x: p.x, y: p.y - 31.5, dir: 0 });
+  }
+  // 【高压聚爆】：角色身上持续放出红橙电光粒子；【烟雾弥漫】：深灰烟粒
+  if ((p.pressureT || 0) > 0 && m.phase === 'fight') {
+    m.fx.push({ t: 'pressurefx', x: p.x, y: p.y - 31.5, dir: 0 });
+  }
+  if ((p.smokeT || 0) > 0 && m.phase === 'fight') {
+    m.fx.push({ t: 'smokefx', x: p.x, y: p.y - 31.5, dir: 0 });
   }
   // 受伤减免计时（究极黑橄榄E期间 dmgRed=0.5）：到时恢复为1
   p.dmgRedT = Math.max(0, (p.dmgRedT || 0) - DT);
@@ -747,13 +772,19 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
     else p.vx -= Math.sign(p.vx) * f;
   }
 
+  const wDef = m.weapons[p.i];
+  p.maxJumps = wDef && wDef.doubleJump ? 2 : 1; // 二段跳角色（究极聚爆窝瓜）可跳2次
   p.coyote = p.onGround ? COYOTE : Math.max(0, p.coyote - DT);
-  if (p.jumpBuf > 0 && p.coyote > 0) {
+  if (p.onGround) p.jumpsLeft = p.maxJumps; // 落地重置跳跃次数
+  const groundJump = p.coyote > 0;
+  const airJump = !groundJump && p.jumpsLeft > 0 && p.jumpsLeft < p.maxJumps; // 空中：还剩次数则可二段跳
+  if (p.jumpBuf > 0 && (groundJump || airJump) && !frozen && !stLock) {
     p.vy = JUMP_V;
     p.onGround = false;
     p.coyote = 0;
     p.jumpBuf = 0;
-    m.fx.push({ t: 'jump', x: p.x, y: p.y, dir: p.facing });
+    if (p.jumpsLeft != null) p.jumpsLeft = groundJump ? p.maxJumps - 1 : p.jumpsLeft - 1;
+    m.fx.push({ t: airJump ? 'jump2' : 'jump', x: p.x, y: p.y, dir: p.facing });
   }
 
   p.vy = Math.min(MAX_FALL, p.vy + GRAVITY * DT);
@@ -983,6 +1014,39 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
           p.kick = 1;
         }
       }
+    } else if (ab && ab.kind === 'burstdash') {
+      // E聚爆冲刺（究极聚爆窝瓜）：向鼠标处快速移动至多500像素，随后进入【高压聚爆】（≤5秒）
+      if (p.abilityBuf > 0 && !frozen && !stLock) {
+        p.abilityBuf = 0;
+        p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
+        p.abilityCd = ab.cooldown || CH.squashblast.ability.cooldown;
+        const mx = Number.isFinite(inp.mx) ? inp.mx : p.x + p.facing * ab.dashLen;
+        const my = Number.isFinite(inp.my) ? inp.my : p.y;
+        const dx = mx - p.x, dy = my - p.y;
+        const want = Math.hypot(dx, dy);
+        const len = Math.min(want, ab.dashLen || 500); // 位移上限500像素
+        const ux = want > 0.001 ? dx / want : p.facing, uy = want > 0.001 ? dy / want : 0;
+        // 逐步10px推进，撞上solid平台/出边界则停在上一格
+        const step = 10;
+        let nx = p.x, ny = p.y;
+        for (let d = 0; d < len; d += step) {
+          const tx2 = p.x + ux * Math.min(d + step, len), ty2 = p.y + uy * Math.min(d + step, len);
+          let blocked = tx2 < PW || tx2 > ARENA.w - PW || ty2 < 60 || ty2 > ARENA.ground;
+          if (!blocked) {
+            for (const pl of PLATFORMS) {
+              if (!pl.solid) continue;
+              if (tx2 + PW > pl.x && tx2 - PW < pl.x + pl.w && ty2 > pl.y && ty2 < pl.y + pl.h) { blocked = true; break; } // 撞平台体内
+            }
+          }
+          if (blocked) break;
+          nx = tx2; ny = ty2;
+        }
+        m.fx.push({ t: 'teleport', x: p.x, y: p.y, dir: 0, x2: nx, y2: ny });
+        p.x = nx; p.y = ny;
+        p.vx = 0; p.vy = 0;
+        p.pressureT = ab.pressureDur || CH.squashblast.ability.pressureDur; // 进入【高压聚爆】
+        p.kick = 1;
+      }
     } else if (ab) {
       const ivTicks = Math.max(1, Math.round((ab.interval || G.burst.interval) / DT));
       if (p.abilityQueue > 0) {
@@ -1158,6 +1222,47 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         const dx = mx - p.x, dy = my - p.y, len = Math.hypot(dx, dy) || 1;
         const sp = MOVE_SPEED * (ult.speedMul || CH.icegodmelon.ult.speedMul);
         m.nebulas.push({ x: p.x, y: p.y - (ult.spawnUp || 300), vx: (dx / len) * sp, vy: (dy / len) * sp, life: ult.dur || 8, t: 0, ow: p.i });
+        p.kick = 1;
+      }
+    } else if (ult && ult.kind === 'squashquake') {
+      // Q聚爆狂澜（究极聚爆窝瓜）：瞬移至下方最近地面+超大等腰梯形范围伤害+左右各释放小窝瓜；
+      // 【烟雾弥漫】期间替换为特殊Q【黑暗降临】：消耗烟雾状态，瞬移+梯形伤害+抛出6枚烟雾弹
+      if (p.qBuf > 0 && p.qCd <= 0 && !frozen && !stLock) { // 完全冰冻中不能施放
+        p.qBuf = 0;
+        p.qCd = ult.cooldown || CH.squashblast.ult.cooldown;
+        teleportDown(m, p);
+        const smoke = (p.smokeT || 0) > 0;
+        if (smoke) {
+          // 【黑暗降临】：消耗【烟雾弥漫】，梯形（750/150/150）1500伤害+6枚烟雾弹（左/右上15°45°75°）
+          const D = w.darkDescent || CH.squashblast.darkDescent;
+          p.smokeT = 0; // 消耗烟雾状态
+          trapezoidDamage(m, p.x, p.y, D.trapBottom, D.trapTop, D.trapH, D.trapDmg, p.i);
+          const spd = BULLET_SPEED * 0.9;
+          for (const side of [-1, 1]) {
+            for (const deg of [15, 45, 75]) {
+              const a = (deg * Math.PI) / 180;
+              m.bullets.push({
+                x: p.x, y: p.y - 34.75,
+                vx: Math.cos(a) * spd * side, vy: -Math.sin(a) * spd,
+                owner: p.i, dmg: 0, bt: BULLET_TYPES.indexOf('smokebomb'),
+                r: 0, life: 2.5, lob: true, smokeBomb: true,
+                smokeR: D.smokeBlastR, smokeDmg: D.smokeBlastDmg,
+              });
+            }
+          }
+        } else {
+          trapezoidDamage(m, p.x, p.y, ult.trapBottom, ult.trapTop, ult.trapH, ult.trapDmg, p.i);
+          // 左右各一个小窝瓜：朝自身方向持续跳动（每次150px+半径100爆炸150伤害），6跳后消失
+          const jumps = ult.squashJumps || 6, stepLen = ult.squashStep || 150;
+          for (const side of [-1, 1]) {
+            m.bullets.push({
+              x: p.x + side * 60, y: p.y - 20,
+              vx: 0, vy: 0, owner: p.i, dmg: 0, bt: BULLET_TYPES.indexOf('squashhop'),
+              r: 0, life: 12,
+              squashHop: { jumps, step: -stepLen * side, wait: 0.35, t: 0, baseY: p.y - 20, blastR: ult.squashBlastR || 100, blastDmg: ult.squashBlastDmg || 150 }, // step符号=朝施放者方向（左侧+150向右、右侧-150向左）
+            });
+          }
+        }
         p.kick = 1;
       }
     } else if (p.qBuf > 0 && ult && p.qCharges >= ult.minCharges && p.qLockT <= 0 && p.qLockAnim <= 0 && !frozen && !stLock) { // 完全冰冻中不能攻击
@@ -1552,6 +1657,43 @@ function stepBullets(m: Match) {
       continue;
     }
 
+    if (!dead && b.squashHop) {
+      // 小窝瓜（聚爆狂澜）：朝施放者方向持续跳动——每次跳水平150px抛物线，落地爆炸（半径100/150伤害），6跳后消失
+      const H = b.squashHop;
+      H.t -= DT;
+      if ((b.vy || 0) === 0 && H.t <= 0 && H.jumps > 0) {
+        // 起跳：本跳水平位移150px，0.45s抛物线回到起跳高度（vy0=半程速度）
+        b.vx = H.step / 0.45;
+        b.vy = -(G.gravity * 0.45) / 2;
+        H.baseY = b.y; // 记录本跳起跳高度
+        H.jumps--;
+      }
+      b.vy = (b.vy || 0) + G.gravity * DT;
+      b.x += b.vx * DT;
+      b.y += b.vy * DT;
+      // 落地判定：起跳后0.45秒回到起跳高度附近 → 爆炸并继续下一跳
+      if (b.vy > 0 && b.y >= H.baseY) {
+        b.y = H.baseY; b.vy = 0; b.vx = 0;
+        // 爆炸：半径100内敌人150伤害
+        for (const e of m.players) {
+          if (e.i === b.owner || e.dead) continue;
+          if (m.br != null && b.owner !== m.br.prey && e.i !== m.br.prey) continue;
+          if (Math.hypot(e.x - b.x, (e.y - 31.5) - b.y) <= H.blastR + PW * 0.5) {
+            dealDamage(m, e, H.blastDmg, b.owner);
+            e.hurtTimer = G.hurt.hit;
+            pushHitFx(m, e, e.x, e.y - 34.75, Math.sign(e.x - b.x) || 0);
+          }
+        }
+        m.fx.push({ t: 'hopblast', x: b.x, y: b.y, dir: 0, r: H.blastR });
+        if (H.jumps <= 0) dead = true; // 6跳后消失
+        else H.t = 0.35; // 0.35秒后起下一跳
+      }
+      if (!dead && b.life <= 0) dead = true;
+      b.life -= DT;
+      if (dead) m.bullets.splice(i, 1);
+      continue;
+    }
+
     if (!dead) {
       // 高速弹分段推进：每段位移不超过22px（小于判定框半宽24），确保3920px/s也不会穿透
       const n = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy || 0) * DT) / 22));
@@ -1562,6 +1704,7 @@ function stepBullets(m: Match) {
         dead = b.x < -60 - br || b.x > ARENA.w + 60 + br
           || b.y < -80 - br || b.y > ARENA.h + 80 + br
           || b.y >= ARENA.ground; // 子弹打到地面消失（平台不拦截，直接穿过）；毁灭菇弹落地面时于该处触发爆炸
+        if (dead && b.smokeBomb && b.y >= ARENA.ground) smokeBombBlast(m, b); // 烟雾弹落地面爆炸
         if (dead) break;
         // 穿透弹命中冷却（究极黑橄榄大子弹）：hitT>0 期间不再结算命中，防止同一敌人在判定框内连续多帧重复触发
         if ((b.hitT || 0) > 0) b.hitT -= DT / n; // 分段推进按比例递减
@@ -1570,6 +1713,12 @@ function stepBullets(m: Match) {
           if (m.br != null && b.owner !== m.br.prey && p.i !== m.br.prey) continue; // 大逃杀：追捕者的子弹不阻挡/不伤其他追捕者
           if ((b.hitT || 0) > 0) break; // 命中冷却中：跳过全部敌人判定
           if (b.x + br > p.x - PW && b.x - br < p.x + PW && b.y + br > p.y - PH && b.y - br < p.y) {
+            if (b.smokeBomb) {
+              // 烟雾弹（黑暗降临）：碰到敌人爆炸——半径300内450伤害，然后消失
+              smokeBombBlast(m, b);
+              dead = true;
+              break;
+            }
             if (b.iceMelon) {
               // 冰神西瓜弹：命中不造成伤害并消失——命中施加冻结值；普攻弹命中减少E/Q各0.5秒冷却，然后消失冰爆
               addFzVal(m, p, b.fzAdd);
@@ -1680,6 +1829,62 @@ function fireMelonSpray(m: Match, p: Player, w: any, inp: InputState, ab: any) {
 /** [冰爆]（究极冰神西瓜弹消失）：半径75内敌人300伤害+20冻结值；
  *  E弹（stAdd>0）直接为范围内敌人+3【超时空值】；普攻/Q弹【扩散超时空值】：
  *  范围内存在超时空值>0的敌人时，范围内所有敌人+1.5。视觉由 fx 'iceblast' 渲染（淡青色爆圈） */
+/** 烟雾弹爆炸（黑暗降临）：半径300内450伤害 */
+function smokeBombBlast(m: Match, b: Bullet) {
+  if (b.smokeBlasted) return;
+  b.smokeBlasted = true;
+  m.fx.push({ t: 'smokeblast', x: b.x, y: b.y, dir: 0, r: b.smokeR || 300 });
+  m.shake = Math.max(m.shake || 0, 8);
+  for (const e of m.players) {
+    if (e.i === b.owner || e.dead) continue;
+    if (m.br != null && b.owner !== m.br.prey && e.i !== m.br.prey) continue;
+    if (Math.hypot(e.x - b.x, (e.y - 31.5) - b.y) <= (b.smokeR || 300) + PW * 0.5) {
+      dealDamage(m, e, b.smokeDmg || 450, b.owner);
+      e.hurtTimer = G.hurt.hit;
+      pushHitFx(m, e, e.x, e.y - 34.75, Math.sign(e.x - b.x) || 0);
+    }
+  }
+}
+
+/** 向下找最靠近自身的地面并瞬移至那里（x不变）：从脚下起向下扫描 solid 平台与地面，落点=y置顶面+vy归零 */
+function teleportDown(m: Match, p: Player) {
+  const startY = p.y;
+  let bestY = ARENA.ground; // 默认落地面
+  for (const pl of PLATFORMS) {
+    if (!pl.solid) continue; // 仅实体平台（非单向板）能承接瞬移
+    if (p.x + PW <= pl.x || p.x - PW >= pl.x + pl.w) continue; // x不在平台范围
+    if (pl.y >= startY - 0.01 && pl.y < bestY) bestY = pl.y; // 取脚下最近的平台顶
+  }
+  if (bestY !== startY) {
+    m.fx.push({ t: 'teleport', x: p.x, y: startY, dir: 0, x2: p.x, y2: bestY });
+    p.y = bestY;
+    p.vy = 0;
+    p.onGround = true;
+    p.jumpsLeft = p.maxJumps;
+  }
+}
+
+/** 以(cx,footY)为中心的等腰梯形范围伤害：下底bottomW在脚底、上底topW在高h处，半宽随高度线性插值 */
+function trapezoidDamage(m: Match, cx: number, footY: number, bottomW: number, topW: number, h: number, dmg: number, owner: number) {
+  m.fx.push({ t: 'trapblast', x: cx, y: footY, dir: 0, bw: bottomW, tw: topW, th: h });
+  m.shake = Math.max(m.shake || 0, Math.min(14, 4 + dmg / 400));
+  for (const e of m.players) {
+    if (e.i === owner || e.dead) continue;
+    if (m.br != null && owner !== m.br.prey && e.i !== m.br.prey) continue; // 大逃杀：追捕者不伤追捕者
+    const ecx = e.x, ecy = e.y - 31.5; // 敌人中心
+    const dy = footY - ecy; // 敌人中心相对脚底的高度（0=同层，h=顶）
+    if (dy < 0 || dy > h + PH * 0.5) continue; // 高度带外（含半身宽容差）
+    const t = Math.min(1, Math.max(0, dy / h));
+    const halfW = bottomW / 2 + (topW / 2 - bottomW / 2) * t;
+    const dist = Math.abs(ecx - cx);
+    if (dist <= halfW + PW) { // 水平在梯形内（含自身半宽判定宽容）
+      dealDamage(m, e, dmg, owner);
+      e.hurtTimer = G.hurt.hit;
+      pushHitFx(m, e, e.x, e.y - 34.75, Math.sign(e.x - cx) || 0);
+    }
+  }
+}
+
 function iceMelonBlast(m: Match, b: Bullet) {
   b.iceBlasted = true;
   m.fx.push({ t: 'iceblast', x: b.x, y: b.y, dir: 0 });
@@ -1696,8 +1901,9 @@ function iceMelonBlast(m: Match, b: Bullet) {
   for (const p of foes) {
     dealDamage(m, p, b.blastDmg, b.owner); // 应用受伤减免
     addFzVal(m, p, b.fzAdd || G.iceMelon.fzAdd);
-    if (b.stAdd) p.stv = (p.stv || 0) + b.stAdd; // E弹：直接施加3【超时空值】
-    else if (anySt) p.stv = (p.stv || 0) + G.iceMelon.spreadAdd; // 【扩散超时空值】
+    if ((p.stvImmuneT || 0) > 0) { /* 传送锁定+3秒免疫：不叠加超时空值 */ }
+    else if (b.stAdd) p.stv = (p.stv || 0) + b.stAdd; // E弹：直接施加3【超时空值】
+    else if (anySt && (p.stvImmuneT || 0) <= 0) p.stv = (p.stv || 0) + G.iceMelon.spreadAdd; // 【扩散超时空值】
     p.hurtTimer = G.hurt.hit;
     pushHitFx(m, p, p.x, p.y - 34.75, Math.sign(p.x - b.x) || 0);
   }
@@ -2025,7 +2231,7 @@ export function aiInput(m, me) {
   // Q备射条件：新星/永冻霜叶/杨桃流星/重型橄榄弹/圣光降临冷却好即备射；
   // 自爆型（毁灭菇机枪射手）Q冷却好也直接备射（无需接近敌人——释放位置在自身处）；充能型充能足够
   // 冻结期间不备射（同上，避免解冻后Q永远施放不出）
-  const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' || ab.ult.kind === 'dronstate' || ab.ult.kind === 'sweepq' || ab.ult.kind === 'bigshot' || ab.ult.kind === 'sunstate' || ab.ult.kind === 'selfblast' || ab.ult.kind === 'nebula' ? (me.qCd || 0) <= 0
+  const qReady = ab && ab.ult && me.fzT <= 0 && (ab.ult.kind === 'nova' || ab.ult.kind === 'spruceQ' || ab.ult.kind === 'starmeteor' || ab.ult.kind === 'dronstate' || ab.ult.kind === 'sweepq' || ab.ult.kind === 'bigshot' || ab.ult.kind === 'sunstate' || ab.ult.kind === 'selfblast' || ab.ult.kind === 'nebula' || ab.ult.kind === 'squashquake' ? (me.qCd || 0) <= 0
     : me.qCharges >= ab.ult.minCharges) && (ab.ult.kind !== 'starmeteor' || canSee); // 究极杨桃Q：看到敌人才释放
   if (!qReady) {
     me.qPend = false;

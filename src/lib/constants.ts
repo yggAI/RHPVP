@@ -25,18 +25,18 @@ export const constants = {
     ringRadius: 34.75,          // 植物光环半径（与 sprite TARGET_MAX/2 + RING_PAD 一致）
     bulletSpeed: 980,           // 标准弹速
     bulletLife: 1.25,           // 标准弹道寿命（秒）
-    bulletTypes: ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor', 'cattail', 'cactus', 'olive', 'oliveBig', 'cabbage', 'sunmeteor', 'icegodmelon'],
+    bulletTypes: ['orb', 'doom', 'doomBig', 'cherry', 'snipe', 'cherryBig', 'spruce', 'star', 'meteor', 'cattail', 'cactus', 'olive', 'oliveBig', 'cabbage', 'sunmeteor', 'icegodmelon', 'smokebomb', 'squashhop'],
     iceMelon: {
       blastR: 75, blastDmg: 300, fzAdd: 20, // 冰瓜弹消失爆炸：75px内300伤害+20冻结值
       spreadAdd: 1.5,                       // 【扩散超时空值】：范围内有超时空值>0的敌人→范围内所有敌人+1.5
     },
     spaceTime: {
       decayPerSec: 0,   // 【超时空值】不衰减
-      slowBase: 0.96,   // 移速=正常×0.96^值（与冻结值减速乘算）
+      slowBase: 0.98,   // 移速=正常×0.98^值（与冻结值减速乘算）
       burstAt: 40,      // 【传送临界】初始40，每被【传送】一次+40
-      thresholdStep: 40, // 每次被传送后临界+40
+      thresholdStep: 20, // 每次被传送后临界+20
       burstDmgPer: 100, // 【传送】伤害系数（每点超时空值100伤害）
-      lockPerStv: 20,   // 【传送】锁定时长=值/20 秒：不能AEQ移动和闪避
+      lockPerStv: 20,   // 【传送】锁定时长=值/20 秒：不能AEQ移动和闪避；锁定期+结束后3秒不叠加超时空值
       burstAdd: 3,      // E弹爆炸直接+3
     },
     defaultWeapon: { dmg: 8, cooldown: 0.16 }, // 无武器/占位（orb 弹）
@@ -202,6 +202,26 @@ export const constants = {
       // 期间持续在星云横向±150px处每帧生成1发50%~150%大小的投手弹（无初速度，重力下落），爆炸同普攻（扩散超时空）
       ult: { kind: 'nebula', cooldown: 16, startCd: 16, dur: 8, spawnUp: 300, width: 300, speedMul: 1, hoverUp: 300, spawnEvery: 4 / 60, /* 每4帧生成1发 */ spawnHalf: 150, sizeMin: 0.5, sizeMax: 1.5 },
     },
+    squashblast: {
+      // 究极聚爆窝瓜：普攻=聚爆猛砸（瞬移至下方最近地面+以自身为中心的等腰梯形范围伤害）
+      // 二段跳；E=聚爆冲刺（向鼠标快速位移≤500px+进入【高压聚爆】）；
+      // 高压聚爆期间普攻替换为【荒芜俯冲】（更大梯形范围4500伤害+进入【烟雾弥漫】）；
+      // Q=聚爆狂澜（瞬移+超大梯形范围伤害+左右各释放小窝瓜）；
+      // 烟雾弥漫期间Q替换为【黑暗降临】（瞬移+梯形伤害+抛出6枚烟雾弹）
+      type: 'slam', dmg: 1500, cooldown: 2, speedMul: 1, life: 0,
+      slam: true, doubleJump: true,
+      ai: { prefDist: 250, prefRange: 120 },
+      // E聚爆冲刺：冷却5秒，向鼠标快速位移≤500px，进入【高压聚爆】（≤5秒）
+      ability: { kind: 'burstdash', cooldown: 5, startCd: 0, dashLen: 500, pressureDur: 5 },
+      // Q聚爆狂澜：冷却15秒，瞬移+超大梯形（1500/300/300）1000伤害+左右各一个小窝瓜（6跳，每跳150px，半径100爆炸150伤害）
+      ult: { kind: 'squashquake', cooldown: 15, startCd: 15, trapBottom: 1500, trapTop: 300, trapH: 300, trapDmg: 1000, squashJumps: 6, squashStep: 150, squashBlastR: 100, squashBlastDmg: 150 },
+      // 【荒芜俯冲】（高压聚爆期间普攻替换）：梯形（750/150/150）4500伤害，随后进入【烟雾弥漫】5秒
+      pressureSlam: { trapBottom: 750, trapTop: 150, trapH: 150, trapDmg: 4500, smokeDur: 5 },
+      // 【黑暗降临】（烟雾弥漫期间Q替换）：瞬移+梯形（750/150/150）1500伤害+6枚烟雾弹（15/45/75°左右上抛，碰敌人或地面爆炸，半径300、450伤害）
+      darkDescent: { trapBottom: 750, trapTop: 150, trapH: 150, trapDmg: 1500, smokeCount: 6, smokeBlastR: 300, smokeBlastDmg: 450 },
+      // 普攻【聚爆猛砸】：梯形（500/75/150）1500伤害
+      slamTrap: { trapBottom: 500, trapTop: 75, trapH: 150, trapDmg: 1500 },
+    },
   },
 
   /* ---------------- 联机 ---------------- */
@@ -252,7 +272,7 @@ export const constants = {
     enemyIndicator: { margin: 50, edge: 46 }, // 屏幕外敌人指示箭头
     bulletDraw: {  // 子弹默认绘制尺寸（世界单位；普通弹24.5 的百分比见各角色注释）
       small: 24.5, doomBig: 49, cherry: 36.75, cherryBig: 49, spruce: 36.75, star: 36.75,
-      cattail: 34, olive: 36.75, oliveBig: 122.5, cabbage: 36.75, icegodmelon: 36.75,
+      cattail: 34, olive: 36.75, oliveBig: 122.5, cabbage: 36.75, icegodmelon: 36.75, squashhop: 30, smokebomb: 30,
     },
     drone: { hoverOffset: 52, landSpeed: 360, followLerp: 8, fallLerp: 6, spawnOffsetY: 200, summonFxY: 160, lifetime: 5, fireInterval: 0.15, speedMul: 1.5, columnGap: 26, bulletDmg: 160, bulletRadius: 12 },
     playerHudRing: 34.75, // HUD/特效常用锚点（角色中心距脚底）

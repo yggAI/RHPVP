@@ -124,8 +124,8 @@ export class Renderer {
     this.doomBlastImg = img;
   }
 
-  addFx(list: Array<[string, number, number, number?]>) {
-    for (const [type, x, y, dir] of list) {
+  addFx(list: Array<[string, number, number, number?, any?]>) {
+    for (const [type, x, y, dir, fx] of list) {
       if (type === 'muzzle') this.burst(x, y, dir, 7, ['#ffd27a', '#ff7a3c', '#ff3b3b'], 260, 0.28);
       else if (type === 'dash') { this.burst(x, y - 34.75, dir, 12, ['#ffd27a', '#ff9a3c', '#ffe9b8'], 320, 0.34); this.shake = Math.max(this.shake, 3); } // 闪避瞬移：橙金残影
       else if (type === 'hit') this.burst(x, y, dir, 12, ['#ff5566', '#d3273b', '#ffd0d0'], 340, 0.4);
@@ -154,10 +154,48 @@ export class Renderer {
         const a = Math.random() * Math.PI * 2;
         this.particles.push({ x: x + (Math.random() - 0.5) * 30, y: y + (Math.random() - 0.5) * 36, vx: Math.cos(a) * 40, vy: Math.sin(a) * 40 - 20, life: 0.6, max: 0.6, r: 2.6, c: 'rgba(255,255,255,0.5)' });
       }
+      else if (type === 'pressurefx') { // 【高压聚爆】粒子：红橙电光小粒自角色身上向外爆散
+        const a = Math.random() * Math.PI * 2;
+        this.particles.push({ x: x + (Math.random() - 0.5) * 34, y: y + (Math.random() - 0.5) * 40, vx: Math.cos(a) * 70, vy: Math.sin(a) * 70, life: 0.4, max: 0.4, r: 3, c: 'rgba(255,120,50,0.85)' });
+      }
+      else if (type === 'smokefx') { // 【烟雾弥漫】粒子：深灰烟粒自角色身上缓慢上飘
+        this.particles.push({ x: x + (Math.random() - 0.5) * 40, y: y + (Math.random() - 0.5) * 30, vx: (Math.random() - 0.5) * 30, vy: -30 - Math.random() * 40, life: 0.7, max: 0.7, r: 4.5, c: 'rgba(70,62,56,0.55)' });
+      }
+      else if (type === 'jump2') { // 二段跳：白色脚环碎屑
+        this.burst(x, y, 0, 10, ['#ffffff', '#e8e8e8'], 160, 0.35, true);
+      }
       else if (type === 'stburst') { // 【超时空值】爆发：白色冲击环+白屑爆发（≥40触发）
         this.bigFx.push({ x, y, life: 0.6, max: 0.6, ring: true, r: 220, color: '255,255,255' });
         this.burst(x, y, 0, 22, ['#ffffff', '#e8f0ff', '#c8d8ff'], 420, 0.6);
         this.shake = Math.max(this.shake, 10);
+      }
+      else if (type === 'trapblast') { // 【聚爆猛砸/荒芜俯冲/聚爆狂澜/黑暗降临】等腰梯形范围闪光（黑红窝瓜爆裂）
+        const bw = (fx as any).bw || 500, tw = (fx as any).tw || 75, th = (fx as any).th || 150;
+        this.bigFx.push({ x, y, life: 0.45, max: 0.45, trap: { bw, tw, th }, color: '255,120,60' });
+        this.burst(x, y - 20, 0, 24, ['#ff7043', '#ffb74d', '#3a2418', '#ff5722'], 460, 0.55);
+        this.burst(x - bw / 2 + 30, y - 10, 0, 8, ['#ffc107', '#4a2c10'], 260, 0.4);
+        this.burst(x + bw / 2 - 30, y - 10, 0, 8, ['#ffc107', '#4a2c10'], 260, 0.4);
+      }
+      else if (type === 'teleport') { // 瞬移：起落两点竖直光柱+橙色碎屑
+        const x2 = (fx as any).x2 != null ? (fx as any).x2 : x, y2 = (fx as any).y2 != null ? (fx as any).y2 : y;
+        this.bigFx.push({ x: x2, y: y2, life: 0.3, max: 0.3, ring: true, r: 60, color: '255,140,70' });
+        const steps = 8;
+        for (let k = 0; k <= steps; k++) {
+          const ty = y + (y2 - y) * (k / steps);
+          const tx = x + (x2 - x) * (k / steps);
+          this.particles.push({ x: tx, y: ty, vx: (Math.random() - 0.5) * 120, vy: (Math.random() - 0.5) * 120, life: 0.3, max: 0.3, r: 3, c: 'rgba(255,150,80,0.8)' });
+        }
+      }
+      else if (type === 'hopblast') { // 小窝瓜落地爆炸：橙色冲击环+黑红碎屑（半径100）
+        const r = (fx as any).r || 100;
+        this.bigFx.push({ x, y, life: 0.4, max: 0.4, ring: true, r, color: '255,120,50' });
+        this.burst(x, y, 0, 10, ['#ff9800', '#3a2418', '#ff5722'], 240, 0.4);
+      }
+      else if (type === 'smokeblast') { // 烟雾弹爆炸：深灰烟团+黑黄碎屑（半径300）
+        const r = (fx as any).r || 300;
+        this.bigFx.push({ x, y, life: 0.55, max: 0.55, ring: true, r, color: '120,110,100' });
+        this.burst(x, y, 0, 26, ['#4a4038', '#6a6058', '#ffc107', '#3a3430'], 420, 0.6);
+        this.shake = Math.max(this.shake, 9);
       }
       else if (type === 'doomblast') { // [毁灭菇爆炸]：爆炸云图（紫云高350px）+ 半透明淡紫覆盖圈（半径400）
         this.bigFx.push({ x, y, life: 0.95, max: 0.95 });
@@ -426,6 +464,24 @@ export class Renderer {
     // [杨桃流星]：蓝白冲击环（半径375，扩散淡出）
     for (const f of this.bigFx) {
       const a = Math.max(0, f.life / f.max);
+      if ((f as any).trap) { // 【聚爆窝瓜】等腰梯形闪光：下底在脚底、上底在高处，快速淡出
+        const tr = (f as any).trap as { bw: number; tw: number; th: number };
+        ctx.globalAlpha = 0.55 * a;
+        ctx.fillStyle = `rgba(${f.color || '255,120,60'},1)`;
+        ctx.beginPath();
+        ctx.moveTo(f.x - tr.bw / 2, f.y);
+        ctx.lineTo(f.x + tr.bw / 2, f.y);
+        ctx.lineTo(f.x + tr.tw / 2, f.y - tr.th);
+        ctx.lineTo(f.x - tr.tw / 2, f.y - tr.th);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 0.85 * a;
+        ctx.strokeStyle = 'rgba(255,193,7,1)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        continue;
+      }
       if (f.ring) {
         ctx.globalAlpha = 0.45 * a;
         ctx.strokeStyle = `rgba(${f.color || '207,235,255'},1)`;
@@ -687,7 +743,8 @@ export class Renderer {
       const size = sz && sz > 0 ? sz
         : bt === 2 ? BD.doomBig : bt === 3 ? BD.cherry : bt === 5 ? BD.cherryBig
         : bt === 6 ? BD.spruce : bt === 7 ? BD.star : bt === 9 ? BD.cattail
-        : bt === 11 ? BD.olive : bt === 12 ? BD.oliveBig : bt === 13 ? BD.cabbage : bt === 15 ? BD.icegodmelon : BD.small;
+        : bt === 11 ? BD.olive : bt === 12 ? BD.oliveBig : bt === 13 ? BD.cabbage : bt === 15 ? BD.icegodmelon
+        : bt === 16 ? BD.squashhop : bt === 17 ? BD.smokebomb : BD.small;
       ctx.save();
       ctx.translate(x, y);
       if (bt === 6) {
@@ -695,6 +752,9 @@ export class Renderer {
         ctx.rotate(this.spruceSpin);
       } else if (bt === 8 || bt === 14) {
         // 杨桃流星/太阳神流星：落地前持续旋转
+        ctx.rotate(this.meteorSpin);
+      } else if (bt === 16 || bt === 17) {
+        // 小窝瓜/烟雾弹：持续自转
         ctx.rotate(this.meteorSpin);
       } else if (bt === 9) {
         // 魔法猫尾草尖刺：原图斜向右上约45°，顺时针转平后随弹道方向对齐；
