@@ -1,6 +1,7 @@
 // 平衡性调整回归测试：樱桃E/Q冷却与强化E、云杉E减Q冷却、狙击AI视野130%、猫尾草僚机0.15s间隔
 import { createMatch, stepMatch, aiInput, DT, BULLET_TYPES, MAX_HP, ARENA, PLATFORMS, snapshot } from '../src/game/sim.ts';
 import { CHARACTERS } from '../src/game/chars.ts';
+import { constants } from '../src/lib/constants.ts';
 
 let fail = 0;
 const ok = (cond, msg) => { console.log((cond ? 'PASS' : 'FAIL') + ' | ' + msg); if (!cond) fail++; };
@@ -14,8 +15,8 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
   for (let t = 0; t < 200; t++) stepMatch(m, [{}, {}]);
   const me = m.players[0];
   // 200帧中192帧为倒计时（冷却不计），战斗阶段已走约0.13秒：剩余≈6.87
-  ok(me.abilityCd > 6.8 && me.abilityCd < 7, `樱桃E开局冷却7秒（剩余${me.abilityCd.toFixed(2)}，战斗阶段已走${(7 - me.abilityCd).toFixed(2)}秒）`);
-  ok(me.qCd > 14.8 && me.qCd < 15, `樱桃Q开局冷却15秒（剩余${me.qCd.toFixed(2)}）`);
+  ok(me.abilityCd > 5.8 && me.abilityCd < 6, `樱桃E开局冷却6秒（剩余${me.abilityCd.toFixed(2)}，战斗阶段已走${(6 - me.abilityCd).toFixed(2)}秒）`);
+  ok(me.qCd > 12.8 && me.qCd < 13, `樱桃Q开局冷却13秒（剩余${me.qCd.toFixed(2)}）`);
   // 等Q就绪后施放Q：新星+刷新E+强化E标记
   for (let t = 0; t < 60 * 16 && me.qCd > 0; t++) stepMatch(m, [{}, {}]);
   stepMatch(m, [{ q: true, mx: me.x + 600, my: me.y - 31.5 }, {}]);
@@ -325,8 +326,8 @@ const CHERRY_BIG_BT = BULLET_TYPES.indexOf('cherryBig');
 {
   const m = createMatch(120, [CHARACTERS[1].weapon, CHARACTERS[0].weapon, CHARACTERS[2].weapon], { melee: 3 });
   ok(m.players.length === 3 && m.melee === 3, `大混战3名CPU（实际${m.players.length}，melee=${m.melee}）`);
-  ok(ARENA.w === 3200 * 3, `地图宽3倍（w=${ARENA.w}）`);
-  ok(ARENA.h === 1800 * 3 && ARENA.ground === 1720 * 3, `大地图高度取消削减（h=${ARENA.h}，ground=${ARENA.ground}）`);
+  ok(ARENA.w === (constants.melee.layers - 1) * (constants.melee.platW + constants.melee.gap) + constants.melee.platW + 240, `地图宽=金字塔跨度+边距（w=${ARENA.w}）`);
+  ok(ARENA.ground === constants.melee.layers * constants.melee.layerStep + 300 && ARENA.h === ARENA.ground + 80, `地图高框住金字塔（h=${ARENA.h}，ground=${ARENA.ground}）`);
   const nonSolid = PLATFORMS.filter((pl) => !pl.solid);
   ok(nonSolid.length === 55, `居中单金字塔55条（L1=10…L10=1，实际${nonSolid.length}）`);
   // 金字塔可达性：层高225（跳高277.8）、相邻层水平重叠

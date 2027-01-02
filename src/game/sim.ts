@@ -35,26 +35,25 @@ let meleeArenaActive = false;
  * 跳上225高平台的滞空水平位移 ≈ 262.5×0.798 ≈ 209px，相邻层同组水平错位≤160（≤209+半宽）可达。 */
 function buildMeleeArena() {
   const M = constants.melee;
-  ARENA.w = BASE_ARENA.w * M.arenaMul;
-  ARENA.h = BASE_ARENA.h * M.arenaMul;   // 大地图（高度削减已取消）
-  ARENA.ground = BASE_ARENA.ground * M.arenaMul;
-  const list: Platform[] = [];
-  const segW = BASE_ARENA.w;
-  for (let s = 0; s < M.arenaMul; s++) {
-    list.push({ x: s * segW, y: ARENA.ground, w: segW, h: BASE_PLATFORMS[0].h, solid: true }); // 地面3段
-  }
-  // 居中单金字塔（10层，砖墙错缝，风格同小地图平台）：L1=10条 … L10=塔尖1条（共55条）。
-  // 中间要有平台也要有留白：奇数条数层居中1条、偶数条数层中缝留白（砖墙错缝）。
-  // 同层间距500=平台420+留白80（同层平台互不重叠）；相邻层水平错位250 → 上下层条水平重叠170px，
-  // 站重叠区跳起225（跳高277.8）即可落到上层——每个平台均可从下层/地面到达。
   const STEP = M.layerStep; // 层高225
   const PW = M.platW;       // 平台宽420
-  const GAP = 80;           // 同层留白
-  const S = PW + GAP;       // 同层中心间距500
+  const GAP = M.gap;        // 同层留白（加大）
+  const S = PW + GAP;       // 同层中心间距
+  const LAYERS = 10;        // 金字塔层数
+  // 地图缩小至刚好框住金字塔：宽=最宽层跨度(9×S+PW)+左右边距各120；高=塔高+顶部300跳跃余量+地面下沿80
+  const towerW = (LAYERS - 1) * S + PW;
+  ARENA.w = towerW + 240;
+  ARENA.ground = LAYERS * STEP + 300;
+  ARENA.h = ARENA.ground + 80;
+  const list: Platform[] = [];
+  list.push({ x: 0, y: ARENA.ground, w: ARENA.w, h: BASE_PLATFORMS[0].h, solid: true }); // 单段地面
+  // 居中单金字塔（10层，砖墙错缝，风格同小地图平台）：L1=10条 … L10=塔尖1条（共55条）。
+  // 中间要有平台也要有留白：奇数条数层居中1条、偶数条数层中缝留白（砖墙错缝）。
+  // 相邻层水平错位S/2 → 上下层条水平重叠70px，站重叠区跳起225（跳高277.8）即可落到上层。
   const mid = ARENA.w / 2;
-  for (let L = 1; L <= 10; L++) {
+  for (let L = 1; L <= LAYERS; L++) {
     const y = ARENA.ground - L * STEP;
-    const n = 11 - L; // 本层条数
+    const n = LAYERS + 1 - L; // 本层条数
     if (n % 2 === 1) {
       // 奇数条数：居中1条 + 两侧对称（中间有平台）
       list.push({ x: mid - PW / 2, y, w: PW, h: 24, solid: false });
@@ -199,7 +198,12 @@ export function createMatch(seed = 1, weapons?: WeaponDef[], opts: Record<string
   if (opts && opts.dummy) {
     m.dummyMode = true;
     m.dummyHits = []; // 每次对木桩造成伤害的记录 {t, dmg}
+    m.dummyPlacing = false; // 右键长按删除木桩后：等待下一次左键位置重新生成
     m.players[1].dummy = true;
+    if (opts.live) {
+      m.players[1].dummyLive = true; // 实战木桩：会移动躲避、不免疫击退/超时空/冻结、不攻击
+      if (opts.diff) m.cpuDiff = opts.diff; // CPU难度（影响躲避频率）
+    }
   }
   // 开局冷却：E与Q各带与其冷却相等的startCd（狙击E 10s、樱桃E 6.5s、樱桃Q新星15s）；首回合直接生效
   applyStartCd(m);
@@ -1264,7 +1268,7 @@ function dealDamage(m: Match, target: Player, dmg: number, srcI?: number) {
 
 /** 【击退子弹】：把敌人沿子弹移动方向（水平分量）推动 knock 像素；推入地面/平台体则上浮到表面 */
 function applyKnock(p: Player, b: Bullet) {
-  if (!b.knock || p.dummy) return;
+  if (!b.knock || (p.dummy && !p.dummyLive)) return;
   const dir = Math.sign(b.vx) || 1;
   p.x = clamp(p.x + dir * b.knock, PW, ARENA.w - PW);
   for (const pl of PLATFORMS) {
@@ -1573,7 +1577,7 @@ function stepBullets(m: Match) {
               dealDamage(m, p, b.dmg, b.owner); // 应用受伤减免并记录木桩统计
               cattailHit(m, m.players[b.owner], b);
               p.hurtTimer = G.hurt.hit;
-              if (!p.dummy) { p.vx += Math.sign(b.vx) * G.knockback.impulse; p.vy = Math.min(p.vy, G.knockback.lift); } // 木桩不移动：免击退
+              if (!p.dummy || p.dummyLive) { p.vx += Math.sign(b.vx) * G.knockback.impulse; p.vy = Math.min(p.vy, G.knockback.lift); } // 实战木桩可被击退；打靶木桩免击退
               pushHitFx(m, p, b.x, b.y, Math.sign(b.vx));
               doomBlast(m, b.x, b.y, b.owner);
               b.shell = false;
@@ -1591,7 +1595,7 @@ function stepBullets(m: Match) {
               if (b.sunGain) addSun(m, m.players[b.owner], b.sunGain); // 阳光卷心菜子弹命中敌人获得阳光
               // 【击退子弹】：把敌人沿子弹移动方向推动 knock 像素；其余子弹保持原有冲量反馈
               if (b.knock) applyKnock(p, b);
-              else if (!p.dummy) { p.vx += Math.sign(b.vx) * G.knockback.impulse; p.vy = Math.min(p.vy, G.knockback.lift); } // 木桩不移动：免击退
+              else if (!p.dummy || p.dummyLive) { p.vx += Math.sign(b.vx) * G.knockback.impulse; p.vy = Math.min(p.vy, G.knockback.lift); } // 实战木桩可被击退；打靶木桩免击退
               if (b.freezeAdd) { // 一次性弹附加冻结值（究极仙人掌水晶尖刺：每发+50）
                 p.fz = (p.fz || 0) + b.freezeAdd;
                 if (p.fz > (p.fzCrit || G.freeze.critBase) && p.fzT <= 0) {

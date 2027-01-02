@@ -128,8 +128,8 @@ export const constants = {
     ultimategatling: {
       type: 'burst', count: 4, dmg: 300, cooldown: 1.5, interval: 0.15, bullet: 'cherry',
       ai: { prefDist: 230, prefRange: 90 },
-      ability: { dmg: 900, columns: 4, perColumn: 3, interval: 0.15, cooldown: 7, startCd: 7, bullet: 'cherry' },
-      ult: { kind: 'nova', cooldown: 15, startCd: 15, novaCount: 10, novaDmg: 900, bullet: 'cherry', eDmg: 1200, eBullet: 'cherryBig', angles: [10, 20, 30, 40, 50, 60] },
+      ability: { dmg: 900, columns: 4, perColumn: 3, interval: 0.15, cooldown: 6, startCd: 6, bullet: 'cherry' },
+      ult: { kind: 'nova', cooldown: 13, startCd: 13, novaCount: 10, novaDmg: 900, bullet: 'cherry', eDmg: 1200, eBullet: 'cherryBig', angles: [10, 20, 30, 40, 50, 60] },
     },
     sniperpea: {
       type: 'auto', dmg: 1000, cooldown: 3, speed: 3920, bullet: 'snipe', life: 2.2,
@@ -195,11 +195,11 @@ export const constants = {
       type: 'lob', count: 1, dmg: 0, cooldown: 0.35, bullet: 'icegodmelon', speedMul: 1.5, life: 1.5, lob: true,
       iceMelon: true, fzAdd: 20, blastR: 75, blastDmg: 300,
       ai: { prefDist: 400, prefRange: 150 },
-      // E极寒弹幕：冷却8秒，向鼠标±5°内均匀发射10发同普攻的投手弹（大小200%基准=73.5）；爆炸时改为直接+3【超时空值】
-      ability: { kind: 'melonspray', cooldown: 8, startCd: 8, shots: 10, spreadDeg: 10, stAdd: 3, szMul: 2 },
-      // Q极寒星云：冷却18秒，自身上方300px召唤青蓝星云（横向长300px），持续追踪当前鼠标上方200px处（75%玩家移速，接近时悬停），存在8秒；
+      // E极寒弹幕：冷却5秒，向鼠标±5°内均匀发射10发同普攻的投手弹（大小200%基准=73.5）；爆炸时改为直接+3【超时空值】
+      ability: { kind: 'melonspray', cooldown: 5, startCd: 5, shots: 10, spreadDeg: 10, stAdd: 3, szMul: 2 },
+      // Q极寒星云：冷却16秒，自身上方300px召唤青蓝星云（横向长300px），持续追踪当前鼠标上方200px处（75%玩家移速，接近时悬停），存在8秒；
       // 期间持续在星云横向±150px处每帧生成1发50%~150%大小的投手弹（无初速度，重力下落），爆炸同普攻（扩散超时空）
-      ult: { kind: 'nebula', cooldown: 18, startCd: 18, dur: 8, spawnUp: 300, width: 300, speedMul: 0.75, hoverUp: 300, spawnEvery: 4 / 60, /* 每4帧生成1发 */ spawnHalf: 150, sizeMin: 0.5, sizeMax: 1.5 },
+      ult: { kind: 'nebula', cooldown: 16, startCd: 16, dur: 8, spawnUp: 300, width: 300, speedMul: 1, hoverUp: 300, spawnEvery: 4 / 60, /* 每4帧生成1发 */ spawnHalf: 150, sizeMin: 0.5, sizeMax: 1.5 },
     },
   },
 
@@ -233,8 +233,9 @@ export const constants = {
     minCpus: 3, maxCpus: 21, // 可选CPU数量范围
     spawnGap: 320,        // 随机出生点的最小间距（避免出生重叠）
     layerStep: 225,       // 平台层高（≤跳高277.8px×0.81，保证可跳上）
-    layers: 21,           // 平台层数（顶层435px，不出顶）
+    layers: 10,           // 金字塔层数
     platW: 420,           // 平台宽度
+    gap: 280,             // 同层相邻平台留白（加大：同层中心间距=platW+gap=700）
     margin: 500,          // 边缘组中心离墙距离
     spacing: 800,         // 半场组间距（左半6组，右半镜像）
     groupsPerHalf: 6,     // 每半场每组数（共12组/层）

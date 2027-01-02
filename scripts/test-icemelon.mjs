@@ -59,7 +59,7 @@ ok(m3.players[1].stv === 0 && m3.players[2].stv === 0, `无超时空值敌人时
 const m4 = createMatch(404, [CHARACTERS[9].weapon, CHARACTERS[9].weapon], {});
 m4.phase = 'fight';
 m4.players[0].x = 400; m4.players[0].y = GROUND; m4.players[1].x = 2400; m4.players[1].y = GROUND;
-m4.players[0].abilityCd = 0; // 清开局冷却（startCd 8）
+m4.players[0].abilityCd = 0; // 清开局冷却（startCd 5）
 stepMatch(m4, [{ ability: true, mx: 1200, my: GROUND - 34.75 }, {}]);
 const eShots = m4.bullets.filter(b => b.owner === 0 && b.iceMelon);
 ok(eShots.length === 10, `E发射10发（实际${eShots.length}）`);
@@ -74,9 +74,9 @@ m4.bullets = m4.bullets.filter(b => b.owner === 0);
 m4.bullets.push({ x: 2400, y: GROUND - 40, vx: 0, vy: 0, owner: 0, dmg: 0, bt: 15, r: 0, life: 0.01, lob: true, iceMelon: true, fzAdd: 20, blastR: 75, blastDmg: 300, stAdd: 3 });
 stepMatch(m4, [{}, {}]);
 ok(Math.abs(m4.players[1].stv - 3) < 0.05 && m4.players[1].hp === MAX_HP - 300, `E弹爆炸：+3超时空值+300伤害`);
-// E冷却8秒
+// E冷却5秒
 const cdAfter = m4.players[0].abilityCd;
-ok(Math.abs(cdAfter - 8) < 0.05, `E冷却8秒（${cdAfter.toFixed(2)}）`);
+ok(Math.abs(cdAfter - 5) < 0.05, `E冷却5秒（${cdAfter.toFixed(2)}）`);
 
 // ===== Q极寒星云 =====
 const m5 = createMatch(405, [CHARACTERS[9].weapon, CHARACTERS[9].weapon], {});
@@ -88,17 +88,17 @@ stepMatch(m5, [{ q: true, mx: 2000, my: GROUND - 34.75 }, {}]);
 const neb = m5.nebulas[0];
 ok(!!neb && Math.abs(neb.y - (GROUND - 300)) < 2 && Math.abs(neb.x - 400) < 5, `星云生成于自身上方300px（y=${neb && neb.y.toFixed(0)}）`);
 const sp = Math.hypot(neb.vx, neb.vy);
-ok(Math.abs(sp - constants.game.moveSpeed * 0.75) < 1, `星云速度75%玩家移速（${sp.toFixed(0)} vs ${constants.game.moveSpeed * 0.75}）`);
+ok(Math.abs(sp - constants.game.moveSpeed * 1) < 1, `星云速度100%玩家移速（${sp.toFixed(0)} vs ${constants.game.moveSpeed}）`);
 ok(Math.abs(neb.life - 8) < 0.05, `星云存在8秒`);
 // 移动方向朝鼠标（向右）
 // 持续追踪鼠标上方200px目标点：速度方向指向 (mx, my-200)
 const aim = Math.atan2((GROUND - 34.75 - 300) - neb.y, 2000 - neb.x);
 const vel = Math.atan2(neb.vy, neb.vx);
-ok(Math.abs(vel - aim) < 0.15 && Math.abs(Math.hypot(neb.vx, neb.vy) - constants.game.moveSpeed * 0.75) < 2, `追踪鼠标上方200px（速度75%移速，方向偏差${(Math.abs(vel - aim) * 180 / Math.PI).toFixed(1)}°）`);
+ok(Math.abs(vel - aim) < 0.15 && Math.abs(Math.hypot(neb.vx, neb.vy) - constants.game.moveSpeed) < 2, `追踪鼠标上方300px（速度100%移速，方向偏差${(Math.abs(vel - aim) * 180 / Math.PI).toFixed(1)}°）`);
 const nebX0 = neb.x;
 // 让星云飞0.6秒（36帧）验证位移
 for (let t = 0; t < 36; t++) stepMatch(m5, [{ mx: 2000, my: GROUND - 34.75 }, {}]);
-ok(Math.abs(neb.x - nebX0 - constants.game.moveSpeed * 0.75 * 0.6) < 8, `星云0.6秒位移正确（${(neb.x - nebX0).toFixed(0)}px ≈ ${Math.round(constants.game.moveSpeed * 0.75 * 0.6)}）`);
+ok(Math.abs(neb.x - nebX0 - constants.game.moveSpeed * 0.6) < 8, `星云0.6秒位移正确（${(neb.x - nebX0).toFixed(0)}px ≈ ${Math.round(constants.game.moveSpeed * 0.6)}）`);
 // 悬停：鼠标放星云附近（水平差50px），1.2秒内应到达目标点（鼠标上方200px=星云当前高度）并悬停
 const hx = neb.x + 50, hy = neb.y + 300;
 const hoverY0 = neb.y;

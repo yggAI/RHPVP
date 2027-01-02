@@ -8,8 +8,7 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('PASS | ' + name); 
 // 1) 大地图：高度削减60% + 金字塔（createMatch opts.melee 触发 buildMeleeArena）
 createMatch(430, [CHARACTERS[0].weapon, CHARACTERS[0].weapon], { melee: 4 });
 const baseH = constants.game.arena.h, baseGround = constants.game.arena.ground;
-ok(ARENA.h === baseH * 3, `大地图高度取消削减：${ARENA.h}=${baseH * 3}`);
-ok(ARENA.ground === baseGround * 3, `地面线：${ARENA.ground}=${baseGround * 3}`);
+ok(ARENA.w === 9 * (constants.melee.platW + constants.melee.gap) + constants.melee.platW + 240 && ARENA.ground === 10 * constants.melee.layerStep + 300, `地图缩小框住金字塔：w=${ARENA.w} ground=${ARENA.ground}`);
 const plats = PLATFORMS.filter(p => !p.solid);
 ok(plats.length === 55, `金字塔平台55（L1=10…L10=1，共55）=${plats.length}`);
 const STEP = constants.melee.layerStep;

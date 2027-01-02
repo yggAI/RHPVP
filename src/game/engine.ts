@@ -77,6 +77,7 @@ const input = {
   dodgeEdge: false,
   leftEdge: false, rightEdge: false, // 大混战A/D切换跟随边沿
   mouse: null as { x: number; y: number } | null,
+  rightDown: false, // 右键按住状态（木桩打靶：右键长按木桩3秒删除）
   leftPressT: 0,
   rightPressT: 0,
   moveWinner: null as 'left' | 'right' | null,
@@ -178,9 +179,12 @@ const input = {
         if (e.target && (e.target as HTMLElement).closest && (e.target as HTMLElement).closest('button')) return; // 点击按钮不触发普攻
         this.keys.add('Mouse0'); this.clickEdge = true;
       }
-      else if (e.button === 2) this.dodgeEdge = true;
+      else if (e.button === 2) { this.dodgeEdge = true; this.rightDown = true; }
     });
-    window.addEventListener('mouseup', (e) => { if (e.button === 0) this.keys.delete('Mouse0'); });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.keys.delete('Mouse0');
+      if (e.button === 2) this.rightDown = false; // 木桩打靶：右键长按检测用按住状态
+    });
   },
   get() {
     const k = this.keys;
@@ -271,6 +275,7 @@ function viewFromMatch(m: Match) {
     players: m.players.map((p: any) => ({
       x: p.x, y: p.y, vx: p.vx, vy: p.vy, hp: p.hp, hm: p.hpMax || MAX_HP, f: p.facing,
       og: p.onGround, inv: p.hurtTimer > 0 ? 1 : 0, k: p.kick, d: p.dead, st: p.animState, dm: p.dummy ? 1 : 0, drn: p.drs || 0,
+      stv: Math.round((p.stv || 0) * 10) / 10, fzv: Math.round((p.fz || 0) * 10) / 10, fzt: p.fzT || 0, // 木桩HUD：超时空值/冻结值
       e: Math.round(p.abilityCd * 10) / 10, lk: p.lockT || 0, la: p.lockAnim || 0,
       qk: p.qLockT || 0, qa: p.qLockAnim || 0,
       qc: Math.round(p.qCharges || 0), qd: Math.round((p.qCd || 0) * 10) / 10,
@@ -512,11 +517,15 @@ function update(dt: number, now: number) {
         const mx = hits.reduce((acc: number, h: any) => Math.max(acc, h.dmg), 0);
         const last = hits.length ? hits[hits.length - 1].dmg : 0;
         dS.style.display = '';
+        const view2 = currentView();
+        const dm2 = view2 && view2.players[1];
         dS.innerHTML = `<div class="ds-title">木桩 · 30秒统计</div>` +
           `<div>总伤害 <b>${total}</b></div>` +
           `<div>平均伤害 <b>${(total / dur).toFixed(1)}</b>/s</div>` +
           `<div>最大伤害 <b>${mx}</b></div>` +
-          `<div>最后一次 <b>${last}</b></div>`;
+          `<div>最后一次 <b>${last}</b></div>` +
+          (dm2 ? `<div>超时空值 <b style="color:#c8d8ff">${dm2.stv ?? 0}</b>${(dm2.stv ?? 0) >= 40 ? '（爆发!）' : ''}</div>` +
+          `<div>冻结值 <b style="color:#8fe8ff">${dm2.fzv ?? 0}</b>${(dm2.fzt ?? 0) > 0 ? '（冻结中）' : ''}</div>` : '');
       } else dS.style.display = 'none';
     }
 
@@ -570,11 +579,41 @@ function update(dt: number, now: number) {
     }
     state.acc = Math.min(state.acc, DT);
   } else if (state.mode === 'dummy') {
-    // 木桩模式：敌人无输入（不移动不攻击），本地统计伤害
+    // 木桩模式：打靶=木桩静止（右键长按木桩3秒删除并重置数据，左键新位置放置）；实战=木桩只躲避不攻击
+    const placingClick = input.clickEdge; // get()会消费clickEdge边沿，先快照
+    const inp = input.get();
+    const r = state.renderer!;
+    const p1 = m.players[1];
+    // 打靶交互：右键按住且鼠标指向木桩身上持续3秒 → 删除木桩+重置30秒数据，进入放置模式；左键点击放置
+    if ((!m.players[1].dummyLive) && !m.dummyPlacing && r && inp.mx != null
+        && Math.abs(inp.mx - p1.x) < 70 && inp.my > p1.y - 110 && inp.my < p1.y + 50) {
+      if (input.rightDown) {
+        m.dummyHoldT = (m.dummyHoldT || 0) + dt;
+        if (m.dummyHoldT >= 3) {
+          m.dummyHoldT = 0;
+          m.dummyPlacing = true; // 进入放置模式
+          m.dummyHits = [];      // 重置30秒统计数据
+          p1.dead = true;        // 删除木桩（不参与命中/渲染/回合判定）
+          toast('木桩已删除，数据已重置：左键点击新位置放置木桩');
+        }
+      } else m.dummyHoldT = 0;
+    } else m.dummyHoldT = 0;
+    // 放置模式：左键点击位置生成木桩（y超过地面则贴地）
+    if (m.dummyPlacing && placingClick && inp.mx != null) {
+      m.dummyPlacing = false;
+      p1.dead = false;
+      const AR = constants.game.arena;
+      p1.x = Math.max(24, Math.min(inp.mx, AR.w - 24));
+      p1.y = Math.min(inp.my, AR.ground);
+      p1.vx = 0; p1.vy = 0;
+      m.dummyHits = []; // 新木桩重新统计
+      toast('木桩已放置');
+    }
+    const in2: any = m.players[1].dummyLive ? (() => { const e: any = aiInput(m, p1); e.shoot = false; e.ability = false; e.q = false; return e; })() : {};
     state.acc += dt;
     let steps = 0;
     while (state.acc >= DT && steps < 15) {
-      stepMatch(m, [input.get(), {}]);
+      stepMatch(m, [inp, in2]);
       if (m.fx.length) state.renderer!.addFx(m.fx.map((f: any) => [f.t, f.x, f.y, f.dir || 0]));
       state.acc -= DT;
       steps++;
@@ -1043,6 +1082,41 @@ function startPractice(cpuChar: number, cpuDiff: string) {
 }
 
 function startDummy() {
+  showDummyPicker();
+}
+
+/** 木桩模式选择：实战（选CPU难度，木桩会躲避）/ 打靶（当前木桩+右键长按重置交互） */
+function showDummyPicker() {
+  const old = document.getElementById('dummy-picker');
+  if (old) old.remove();
+  const ov = document.createElement('div');
+  ov.id = 'dummy-picker';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(10,14,20,0.86);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:9999;font-family:inherit';
+  ov.innerHTML = `<div style="color:#ffd27a;font-size:22px;font-weight:700">木桩模式</div>` +
+    `<div style="display:flex;gap:14px">` +
+    `<button id="dp-live" style="padding:12px 30px;font-size:16px;background:#2b6cb0;color:#fff;border:none;border-radius:8px;cursor:pointer">实战（木桩会躲避）</button>` +
+    `<button id="dp-target" style="padding:12px 30px;font-size:16px;background:#38a169;color:#fff;border:none;border-radius:8px;cursor:pointer">打靶</button>` +
+    `</div><div id="dp-diff" style="display:none;flex-direction:column;align-items:center;gap:10px">` +
+    `<div style="color:#cbd5e0">选择木桩CPU难度</div>` +
+    `<div style="display:flex;gap:10px">` +
+    `<button data-d="normal" style="padding:9px 22px;background:#4a5568;color:#fff;border:none;border-radius:6px;cursor:pointer">普通</button>` +
+    `<button data-d="hard" style="padding:9px 22px;background:#4a5568;color:#fff;border:none;border-radius:6px;cursor:pointer">困难</button>` +
+    `<button data-d="inferno" style="padding:9px 22px;background:#c53030;color:#fff;border:none;border-radius:6px;cursor:pointer">炼狱</button>` +
+    `</div></div>` +
+    `<button id="dp-cancel" style="margin-top:6px;padding:7px 18px;background:transparent;color:#718096;border:1px solid #4a5568;border-radius:6px;cursor:pointer">取消</button>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  $('dp-cancel')!.onclick = close;
+  $('dp-target')!.onclick = () => { close(); startDummyReal(false, ''); };
+  $('dp-live')!.onclick = () => {
+    ($('dp-diff') as HTMLElement)!.style.display = 'flex';
+    (ov.querySelector('#dp-diff')!.querySelectorAll('button[data-d]') as any).forEach((b: HTMLButtonElement) => {
+      b.onclick = () => { close(); startDummyReal(true, b.dataset.d || 'hard'); };
+    });
+  };
+}
+
+function startDummyReal(live: boolean, diff: string) {
   try {
     const back = $('btn-dummy-back');
     if (back) back.style.display = '';
@@ -1050,10 +1124,10 @@ function startDummy() {
     state.localIndex = 0;
     const n1 = $('name-p1'), n2 = $('name-p2'), rb = $('room-badge'), pb = $('ping-badge');
     if (n1) n1.textContent = 'YOU';
-    if (n2) n2.textContent = '木桩·僵尸火红莲（无限血）';
-    if (rb) rb.textContent = 'DUMMY';
+    if (n2) n2.textContent = live ? '木桩·僵尸火红莲（实战·只躲避）' : '木桩·僵尸火红莲（无限血·打靶）';
+    if (rb) rb.textContent = live ? 'DUMMY·实战' : 'DUMMY·打靶';
     if (pb) pb.textContent = '-- ms';
-    startGame(selection.char, selection.skin, -1, 0, { dummy: true });
+    startGame(selection.char, selection.skin, -1, 0, { dummy: true, live, diff });
   } catch (err: any) {
     console.error('[dummy] 进入失败:', err);
     toast('进入木桩模式失败：' + (err && err.message ? err.message : err));
