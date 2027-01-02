@@ -15,8 +15,8 @@ const ok = (v, msg) => { if (v) passed++; else { failed++; console.log('FAIL | '
 ok(IDX === 10, `角色注册（索引${IDX}）`);
 ok(U.ability.kind === 'burstdash' && U.ult.kind === 'squashquake', `E/Q kind`);
 ok(U.cooldown === 1.5 && U.ability.startCd === 5 && U.ult.startCd === 15, `冷却：普攻1.5/E5开局/Q15开局`);
-ok(U.slamTrap.trapDmg === 1000 && U.pressureSlam.trapDmg === 3000 && U.ult.trapDmg === 5000, `伤害配置1000/3000/5000`);
-ok(U.ult.nuke && U.ult.nuke.dmg === 3600 && U.ult.nuke.bullets === 36, `核爆配置3600/36弹`);
+ok(U.slamTrap.trapDmg === 300 && U.pressureSlam.trapDmg === 1800 && U.ult.trapDmg === 1800, `伤害配置300/1800/1800`);
+ok(U.ult.nuke && U.ult.nuke.dmg === 3600 && U.ult.nuke.bullets === 36 && U.ult.nuke.radR === 500 && U.ult.nuke.radDur === 5 && U.ult.nuke.radDmgMul === 1 && U.ult.nuke.blastR === 150 && U.ult.nuke.blastDmg === 300, `核爆配置3600/36弹/辐射500·5秒·(5-存在秒数)/弹爆150·300`);
 
 // ===== 场景：木桩模式（foe=dummy 不动） =====
 const m = createMatch(400, [CHARACTERS[10].weapon, CHARACTERS[10].weapon], { dummy: true });
@@ -26,20 +26,35 @@ let hitMark = 0;
 const newDmg = () => m.dummyHits.slice(hitMark).reduce((a, h) => a + h.dmg, 0);
 
 // ===== 1) 普攻：瞬移至最近敌人的高度（y对齐）+ 梯形伤害1000 =====
-me.x = 800; me.y = GROUND - 300; foe.x = 830; foe.y = GROUND;
+me.x = 800; me.y = GROUND - 300; foe.x = 830; foe.y = GROUND; // 自身高于敌人300px：可施放
 hitMark = m.dummyHits.length;
 stepMatch(m, [{ shoot: true, mx: 800, my: GROUND }, {}]);
 ok(Math.abs(me.y - GROUND) < 1, `普攻瞬移至敌人高度（y=${me.y.toFixed(0)}）`);
-ok(newDmg() === 1000, `普攻梯形伤害1000（${newDmg()}）`);
+ok(newDmg() === 300, `普攻梯形伤害300（${newDmg()}）`);
 ok(Math.abs(me.shootCd - 1.5) < 0.06, `普攻冷却1.5秒（${me.shootCd.toFixed(2)}）`);
 
-// ===== 2) 敌人在高处平台：瞬移对齐其高度 =====
-me.x = 600; me.y = GROUND; foe.x = 650; foe.y = GROUND - 180; // 敌人悬空高度
+// ===== 2) 敌人在高处：自身更高时瞬移对齐其高度 =====
+me.x = 600; me.y = GROUND - 300; foe.x = 650; foe.y = GROUND - 180; // 敌人悬空高度1540，自身1420更高：可施放
 me.shootCd = 0;
 hitMark = m.dummyHits.length;
 stepMatch(m, [{ shoot: true }, {}]);
 ok(Math.abs(me.y - (GROUND - 180)) < 1, `瞬移对齐高处敌人（y=${me.y.toFixed(0)} vs ${GROUND - 180}）`);
-ok(newDmg() === 1000, `高处梯形伤害1000（${newDmg()}）`);
+ok(newDmg() === 300, `高处梯形伤害300（${newDmg()}）`);
+
+// ===== 2.5) 自身在敌人下方：普攻无效（无伤害、不进冷却） =====
+me.x = 600; me.y = GROUND; foe.x = 650; foe.y = GROUND - 180; // 自身低于敌人
+me.shootCd = 0;
+hitMark = m.dummyHits.length;
+stepMatch(m, [{ shoot: true }, {}]);
+ok(newDmg() === 0, `下方普攻无效（${newDmg()}）`);
+ok(me.shootCd === 0, `下方普攻不进冷却（cd=${me.shootCd.toFixed(2)}）`);
+
+// ===== 2.6) 横向远离敌人但在上方：仍可普攻（无横向限制） =====
+me.x = 2400; me.y = GROUND - 300; foe.x = 800; foe.y = GROUND - 100; // 横距1600，自身更高
+me.shootCd = 0;
+hitMark = m.dummyHits.length;
+stepMatch(m, [{ shoot: true }, {}]);
+ok(Math.abs(me.y - (GROUND - 100)) < 1, `横向无限制可普攻（瞬移至敌人高度y=${me.y.toFixed(0)}）`);
 
 // ===== 3) 二段跳 =====
 me.x = 2400; me.y = GROUND; me.vy = 0; me.onGround = true;
@@ -67,19 +82,21 @@ const m0 = createMatch(400, [CHARACTERS[10].weapon, CHARACTERS[10].weapon], { du
 ok(Math.abs((m0.players[0].abilityCd || 5) - 5) < 0.06, `E开局冷却5秒（${(m0.players[0].abilityCd || 0).toFixed(2)}）`);
 ok(Math.abs((m0.players[0].qCd || 15) - 15) < 0.06, `Q开局冷却15秒（${(m0.players[0].qCd || 0).toFixed(2)}）`);
 
-// ===== 5) 荒芜俯冲：充能>0时普攻替换，消耗1层，3000伤害 =====
+// ===== 5) 荒芜俯冲：充能>0时普攻替换，消耗1层，1800伤害（需自身在敌人上方） =====
 me.shootCd = 0;
 foe.x = me.x; foe.y = GROUND;
+me.y = GROUND - 200; // 抬高自身：处于敌人上方
 hitMark = m.dummyHits.length;
 stepMatch(m, [{ shoot: true }, {}]);
-ok(newDmg() === 3000, `荒芜俯冲伤害3000（${newDmg()}）`);
+ok(newDmg() === 1800, `荒芜俯冲伤害1800（${newDmg()}）`);
 ok(me.pressureCharge === 0, `消耗1层充能（剩余${me.pressureCharge}）`);
-// 充能耗尽：普攻回到1000
+// 充能耗尽：普攻回到300
 me.shootCd = 0;
 foe.x = me.x; foe.y = GROUND;
+me.y = GROUND - 200;
 hitMark = m.dummyHits.length;
 stepMatch(m, [{ shoot: true }, {}]);
-ok(newDmg() === 1000, `充能耗尽回到普攻1000（${newDmg()}）`);
+ok(newDmg() === 300, `充能耗尽回到普攻300（${newDmg()}）`);
 
 // ===== 6) 多层充能：E两次 → 两次荒芜俯冲 =====
 me.pressureCharge = 0; me.abilityCd = 0;
@@ -88,27 +105,27 @@ stepMatch(m, [{}, {}]); // 松开E恢复按键边沿
 me.abilityCd = 0;
 stepMatch(m, [{ ability: true, mx: me.x + 200, my: GROUND }, {}]);
 ok(me.pressureCharge === 2, `两层充能累积（${me.pressureCharge}）`);
-me.shootCd = 0; foe.x = me.x; foe.y = GROUND; hitMark = m.dummyHits.length;
+me.shootCd = 0; foe.x = me.x; foe.y = GROUND; me.y = GROUND - 200; hitMark = m.dummyHits.length;
 stepMatch(m, [{ shoot: true }, {}]);
-ok(newDmg() === 3000 && me.pressureCharge === 1, `第1层俯冲3000（剩${me.pressureCharge}）`);
-me.shootCd = 0; foe.x = me.x; foe.y = GROUND; hitMark = m.dummyHits.length;
+ok(newDmg() === 1800 && me.pressureCharge === 1, `第1层俯冲1800（剩${me.pressureCharge}）`);
+me.shootCd = 0; foe.x = me.x; foe.y = GROUND; me.y = GROUND - 200; hitMark = m.dummyHits.length;
 stepMatch(m, [{ shoot: true }, {}]);
-ok(newDmg() === 3000 && me.pressureCharge === 0, `第2层俯冲3000（剩${me.pressureCharge}）`);
+ok(newDmg() === 1800 && me.pressureCharge === 0, `第2层俯冲1800（剩${me.pressureCharge}）`);
 
 // ===== 7) Q核爆樱桃爆炸：梯形5000 + 核爆3600 + 辐射场 + 36弹 =====
 stepMatch(m, [{}, {}]); // 松开Q恢复按键边沿
 me.qCd = 0;
-me.x = 1600; me.y = GROUND; // 回到地图中部（避免贴边导致弹瞬间命中）
+me.x = 1600; me.y = GROUND - 200; // 地图中部 + 高于敌人（可施放）
 foe.x = me.x + 500; foe.y = GROUND; // 距离500：梯形/核爆命中，36弹向外飞行
 hitMark = m.dummyHits.length;
 stepMatch(m, [{ q: true }, {}]);
-// 同帧：梯形5000 + 核爆3600（半径600内）；36弹向外飞（未命中）
+// 同帧：梯形1800 + 核爆3600（半径600内）；36弹向外飞（未命中）
 const dmgQ = newDmg();
-ok(dmgQ === 5000 + 3600, `Q梯形5000+核爆3600=${5000 + 3600}（${dmgQ}）`);
+ok(dmgQ === 1800 + 3600 + 5, `Q梯形1800+核爆3600+辐射首帧5=${1800 + 3600 + 5}（${dmgQ}）`);
 ok(m.fx.some(f => f.t === 'nukeblast'), `核爆蘑菇云fx`);
 ok(m.radiations.length === 1, `辐射场生成（${m.radiations.length}）`);
 const r0 = m.radiations[0];
-ok(Math.abs(r0.t - 8) < 0.1 && r0.r === 400, `辐射持续8秒半径400（t=${r0.t.toFixed(2)} r=${r0.r}）`);
+ok(Math.abs(r0.t - 5) < 0.1 && r0.r === 500, `辐射持续5秒半径500（t=${r0.t.toFixed(2)} r=${r0.r}）`);
 const nbs = m.bullets.filter(b => b.nukeBlast);
 ok(nbs.length === 36, `36枚核能爆破子弹（${nbs.length}）`);
 // 速度=150%正常弹速
@@ -119,18 +136,27 @@ const angs = nbs.map(b => Math.atan2(b.vy, b.vx)).sort((a, b) => a - b);
 let even = true;
 for (let i = 1; i < 36; i++) { const d = angs[i] - angs[i - 1]; if (d > 0.25) even = false; }
 ok(even, `环形均匀分布`);
+m.bullets = m.bullets.filter(b => !b.nukeBlast); // 清掉36弹（后续场景测纯辐射）
+
+// ===== 7.5) 自身在敌人下方：Q无效（无伤害、不进冷却） =====
+stepMatch(m, [{}, {}]);
+me.qCd = 0;
+me.y = GROUND + 20; foe.y = GROUND - 200; // 自身低于敌人
+hitMark = m.dummyHits.length;
+stepMatch(m, [{ q: true }, {}]);
+ok(newDmg() === 0, `下方Q无效（${newDmg()}）`);
+ok(me.qCd === 0, `下方Q不进冷却（cd=${me.qCd.toFixed(2)}）`);
 
 // ===== 8) 辐射场：8秒递减伤害（每帧(8-存在秒数)*2） =====
-m.bullets = m.bullets.filter(b => !b.nukeBlast); // 清掉36弹（已单独验证），测纯辐射伤害
-foe.x = r0.x; foe.y = GROUND; // 木桩站在辐射场中心
+me.y = GROUND - 200; foe.x = r0.x; foe.y = GROUND; // 木桩站在辐射场中心
 hitMark = m.dummyHits.length;
 for (let t = 0; t < 60; t++) stepMatch(m, [{}, {}]); // 1秒
 const radDmg = m.dummyHits.slice(hitMark).reduce((a, h) => a + h.dmg, 0);
-// 第1秒：帧伤害从16递减至~14，60帧理论≈(16+14)/2×60≈900
-ok(radDmg >= 800 && radDmg <= 1000, `辐射第1秒伤害≈900（${radDmg}）`);
-// 8秒后消失
-for (let t = 0; t < 60 * 9; t++) stepMatch(m, [{}, {}]);
-ok(m.radiations.length === 0, `辐射8秒后消失（剩${m.radiations.length}）`);
+// 第1秒：帧伤害从5递减至~4，60帧理论≈(5+4)/2×60≈270
+ok(radDmg >= 240 && radDmg <= 300, `辐射第1秒伤害≈270（${radDmg}）`);
+// 5秒后消失
+for (let t = 0; t < 60 * 6; t++) stepMatch(m, [{}, {}]);
+ok(m.radiations.length === 0, `辐射5秒后消失（剩${m.radiations.length}）`);
 
 // ===== 9) 大逃杀回血1.5N倍 =====
 const dg = constants.characters.doomgatling;

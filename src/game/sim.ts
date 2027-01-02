@@ -510,9 +510,11 @@ function spawnSunMeteor(m: Match, p: Player, tx: number, ty: number, cfg: any) {
 
 /** 单发出膛：自植物光环圆心射向鼠标指针（isFin 为末发；大毁灭连射时该发为大毁灭弹） */
 function fireShot(m: Match, p: Player, w: WeaponDef, isFin: boolean, inp: InputState) {
-  // 究极聚爆窝瓜【聚爆猛砸】：不生成弹——瞬移至最近敌人的高度+以自身为中心等腰梯形范围伤害；
+  // 究极聚爆窝瓜【聚爆猛砸】：仅当自身位于敌人上方时才能施放——瞬移至最近敌人的高度+等腰梯形范围伤害；
   // 【高压聚爆】充能>0时替换为【荒芜俯冲】：消耗1层充能，瞬移至最近敌人高度+更高伤害梯形
   if (w.slam) {
+    if (!aboveNearestFoe(m, p)) return; // 不在敌人上方：无法施放（不消耗冷却）
+    p.shootCd = w.cooldown; // 施放成功才进入冷却
     p.kick = 1;
     const charged = (p.pressureCharge || 0) > 0;
     const cfg = charged ? (w.pressureSlam || w.slamTrap) : w.slamTrap;
@@ -849,13 +851,13 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         // 普攻计数：每4次普攻的第4次为"大毁灭连射"（末发大毁灭弹，该发出膛后冷却4.5秒）
         p.atkN = (p.atkN || 0) + 1;
         p.burstBig = !!w.bigEvery && p.atkN % w.bigEvery === 0;
-        p.shootCd = w.cooldown;
+        if (!w.slam) p.shootCd = w.cooldown; // 究极聚爆窝瓜：冷却在fireShot内成功施放后才设置（不在敌人上方时不消耗冷却）
         p.burstLeft = Math.max(1, w.count || G.burst.count) - 1;
         p.burstTick = ivTicks;
         fireShot(m, p, w, false, inp);
       }
     } else if (inp.shoot && p.shootCd <= 0 && !frozen && !stLock) { // 完全冰冻中不能攻击
-      p.shootCd = w.cooldown;
+      if (!w.slam) p.shootCd = w.cooldown; // 究极聚爆窝瓜：冷却在fireShot内成功施放后才设置
       fireShot(m, p, w, false, inp);
     }
     // E 技能：樱桃弹墙（4列 x 每列3发，列间隔0.15s）
@@ -1011,8 +1013,8 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         }
       }
     } else if (ab && ab.kind === 'burstdash') {
-      // E聚爆冲刺（究极聚爆窝瓜）：向鼠标处快速移动至多500像素，随后进入【高压聚爆】（≤5秒）
-      if (p.abilityBuf > 0 && !frozen && !stLock) {
+      // E聚爆冲刺（究极聚爆窝瓜）：5秒冷却（开局即进入冷却），向鼠标处快速移动至多500像素，随后获得1层【高压聚爆】充能
+      if (p.abilityBuf > 0 && p.abilityCd <= 0 && !frozen && !stLock) { // 修复：补上冷却判定（此前可无视冷却连放）
         p.abilityBuf = 0;
         p.abPend = false; // 施放完成：清除AI备射标记（恢复按键边沿，E可再次施放）
         p.abilityCd = ab.cooldown || CH.squashblast.ability.cooldown;
@@ -1222,9 +1224,11 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
         p.kick = 1;
       }
     } else if (ult && ult.kind === 'squashquake') {
-      // Q聚爆狂澜（究极聚爆窝瓜）：瞬移至最近敌人的高度+超大等腰梯形范围伤害5000+【核爆樱桃爆炸】：
-      // 半径600内3600伤害+半径400红黑【辐射】场（8秒，每帧对碰到敌人(8-存在秒数)*2伤害）+36枚核能爆破子弹环形散射
-      if (p.qBuf > 0 && p.qCd <= 0 && !frozen && !stLock) { // 完全冰冻中不能施放
+      // Q聚爆狂澜（究极聚爆窝瓜）：仅当自身位于敌人上方时才能施放——瞬移至最近敌人的高度+超大等腰梯形范围伤害1800+【核爆樱桃爆炸】：
+      // 半径600内3600伤害+半径500红黑【辐射】场（8秒，每帧对碰到敌人(8-存在秒数)*2伤害）+36枚核能爆破子弹环形散射（150%弹速/200%弹体，碰敌人或地面爆炸：半径150、300伤害）
+      if (p.qBuf > 0 && p.qCd <= 0 && !frozen && !stLock) {
+        if (!aboveNearestFoe(m, p)) p.qBuf = 0; // 不在敌人上方：按键缓冲取消（避免回到上方后延迟自动补放）
+        else {
         p.qBuf = 0;
         p.qCd = ult.cooldown || CH.squashblast.ult.cooldown;
         teleportToEnemyHeight(m, p);
@@ -1242,8 +1246,8 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
             pushHitFx(m, e, e.x, e.y - 34.75, Math.sign(e.x - p.x) || 0);
           }
         }
-        // 半径400红黑【辐射】场：持续8秒，越来越透明，期间每帧对碰到敌人造成(8-存在秒数)*2伤害
-        m.radiations.push({ x: p.x, y: p.y - 20, t: N.radDur || 8, dur: N.radDur || 8, mul: N.radDmgMul || 2, r: N.radR || 400, ow: p.i });
+        // 半径500红黑【辐射】场：持续5秒，越来越透明，期间每帧对碰到敌人造成(5-存在秒数)伤害
+        m.radiations.push({ x: p.x, y: p.y - 20, t: N.radDur || 5, dur: N.radDur || 5, mul: N.radDmgMul || 1, r: N.radR || 500, ow: p.i });
         // 向自身周围一圈射出36枚核能爆破子弹：150%弹速、200%弹体、正常飞行（非投手），碰敌人或地面爆炸（半径300、450伤害）
         const cnt = N.bullets || 36, spd = BULLET_SPEED * (N.bSpeedMul || 1.5);
         const bsz = 24.5 * (N.bSizeMul || 2);
@@ -1258,6 +1262,7 @@ function stepPlayer(m: Match, p: Player, inp: InputState) {
           });
         }
         p.kick = 1;
+        }
       }
     } else if (p.qBuf > 0 && ult && p.qCharges >= ult.minCharges && p.qLockT <= 0 && p.qLockAnim <= 0 && !frozen && !stLock) { // 完全冰冻中不能攻击
       p.qBuf = 0;
@@ -1491,13 +1496,13 @@ function cattailHit(m: Match, owner: any, src?: any) {
   }
 }
 
-/** 【辐射】场推进（究极聚爆窝瓜Q核爆樱桃爆炸）：持续8秒越来越透明，每帧对碰到的敌人造成(8-存在秒数)*mul伤害 */
+/** 【辐射】场推进（究极聚爆窝瓜Q核爆樱桃爆炸）：持续5秒越来越透明，每帧对碰到的敌人造成(5-存在秒数)*mul伤害 */
 function stepRadiations(m: Match) {
   for (let i = (m.radiations || []).length - 1; i >= 0; i--) {
     const r = m.radiations[i];
     const ow = m.players[r.ow];
     if (ow && ow.dead) { m.radiations.splice(i, 1); continue; } // 施放者死亡：辐射场消散
-    const dmg = Math.max(0, r.t) * (r.mul || 2); // (8-存在秒数)*2 = 剩余秒*mul：刚生成16/帧递减至0
+    const dmg = Math.max(0, r.t) * (r.mul || 1); // (5-存在秒数)*mul = 剩余秒*mul：刚生成5/帧递减至0
     if (dmg > 0) {
       for (const e of m.players) {
         if (e.i === r.ow || e.dead) continue;
@@ -1823,6 +1828,14 @@ function blastFieldBullet(m: Match, b: Bullet) {
       pushHitFx(m, e, e.x, e.y - 34.75, Math.sign(e.x - b.x) || 0);
     }
   }
+}
+
+/** 敌人上方判定（究极聚爆窝瓜普攻/Q释放条件）：自身位于最靠近敌人的正上方区域（横向±250内且脚底高于敌人脚底） */
+function aboveNearestFoe(m: Match, p: Player): boolean {
+  const fi = aimFoeIndex(m, p);
+  const foe = m.players[fi];
+  if (!foe || foe.dead) return false;
+  return p.y < foe.y - 5; // 仅判定高度（自身高于敌人），无横向限制
 }
 
 /** 瞬移至最靠近自身的敌人的高度（x不变，y对齐敌人脚底）：最近存活敌人（大逃杀按敌我阵营选取） */
